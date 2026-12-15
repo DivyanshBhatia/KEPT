@@ -1,0 +1,6 @@
+dataset:
+  loader: inat2021
+  args:
+    root: /data/inat2021
+    split: val             # 100,000 images, 10,000 species; use train_mini for more tail
+    max_items: null

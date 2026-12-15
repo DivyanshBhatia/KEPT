@@ -1,0 +1,191 @@
+# KEPT — Knowledge Evaluation of Preserved Taxonomy
+
+**A concept-level audit of what distilled vision-language retrievers keep and what they forget.**
+
+Aggregate retrieval metrics (Recall@K, nDCG) tell you whether a compressed model finds the
+right items *on average*. They cannot tell you *which concepts* it lost. KEPT builds a concept
+hierarchy over a corpus, induces the same hierarchy from the teacher's and the student's
+embeddings with an identical procedure, and reports — node by node, head to tail — which
+concepts the student kept.
+
+```
+teacher embeddings ──► kNN graph ──► Leiden leaves ──► agglomerated tree ──┐
+                                                                           ├──► per-node survival
+student embeddings ──► kNN graph ──► Leiden leaves ──► agglomerated tree ──┘     by frequency bucket
+                                                                                  + NMI, taxonomic F,
+ground-truth taxonomy (SOP classes, iNat species, ESCI categories) ────────────►   survival predictor
+```
+
+Status: **toolkit + evaluation protocol**, developed for the paper
+*"What Distillation Forgets: A Concept-Level Audit of Compressed Vision-Language Retrievers"*
+(in preparation, ICMR 2027). It becomes a benchmark once the model pairs, datasets and
+metrics below are frozen and the reference numbers are published.
+
+---
+
+## What the experiments do, in plain words
+
+Take a large vision-language model (the **teacher**) and a small model trained to imitate it
+(the **student**). Embed the same set of product or species photos with both. Then:
+
+1. **Find the clusters each model "sees."** Build a nearest-neighbour graph over the
+   embeddings and run community detection. The teacher's space has a tight cluster for
+   "brass banker's lamps" because it saw enough of them; the question is whether the
+   student's space still does, or whether those points have smeared into "desk lamps."
+2. **Compare the clusters to a known taxonomy.** Every photo has a ground-truth path
+   (e.g. `lighting → desk lamps → banker's lamps`). A taxonomy node **survives** in a model
+   if some induced cluster overlaps it well (Jaccard ≥ τ).
+3. **Split the nodes into head / torso / tail by size** and report survival per bucket.
+   The paper's prediction: head survival is nearly identical for teacher and student; tail
+   survival drops sharply for the student — while Recall@K barely moves.
+4. **Check the tree shape, not just the leaves** (taxonomic precision/recall/F over
+   parent→child pairs) and **check agreement** between student and teacher partitions (NMI/AMI).
+5. **Predict the loss.** Fit *survived ~ log(node size) + teacher tightness + teacher separation*
+   over the nodes the teacher resolved. A high AUC means you can say, before training the
+   student, which concepts it will forget.
+
+The headline number is **`kept_tail`**: among nodes the *teacher* resolved, the fraction the
+student also resolved, for the smallest 20 % of nodes. Compare with `kept_head`.
+
+---
+
+## Repository layout
+
+```
+kept/
+├── audit/
+│   ├── models.py      # registry of teacher→student pairs; open_clip + HF backends
+│   ├── datasets.py    # SOP, iNaturalist 2021, ESCI+SQID, Flickr/COCO loaders (items carry a taxonomy path)
+│   ├── hierarchy.py   # kNN → Leiden leaves → agglomerated coarse levels; GT-matched resolution search
+│   └── metrics.py     # per-node survival, buckets, NMI/AMI, taxonomic F, teacher geometry
+├── scripts/
+│   ├── 00_synthetic.py   # fake corpus with a long tail — smoke test
+│   ├── 01_embed.py       # GPU: embed items (and queries) with each model
+│   ├── 02_retrieval.py   # Recall@K overall and per node (datasets with queries)
+│   ├── 03_cluster.py     # induce hierarchies, several seeds
+│   ├── 04_survival.py    # the audit: survival by bucket, NMI, taxonomic F, teacher-relative survival
+│   ├── 05_predict.py     # logistic predictor of survival from size + teacher geometry
+│   └── 06_report.py      # collect everything into report/audit_summary.{csv,md}
+├── configs/              # dataset roots and splits
+├── requirements.txt
+├── CITATION.cff
+└── LICENSE (MIT)
+```
+
+Only `01_embed.py` needs a GPU and model weights; everything else is numpy / scikit-learn /
+leidenalg and runs on a laptop.
+
+---
+
+## Quick start
+
+### 1. Install
+
+```bash
+git clone https://github.com/<your-handle>/kept && cd kept
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### 2. Smoke test (no data, no GPU, ~1 minute)
+
+```bash
+python scripts/00_synthetic.py --out runs
+python scripts/03_cluster.py  --run runs/synthetic --models teacher student --seeds 0 1 --match_gt
+python scripts/04_survival.py --run runs/synthetic --students student --seeds 0 1
+python scripts/05_predict.py  --run runs/synthetic --students student
+python scripts/06_report.py   --runs runs --out report
+rm -rf runs/synthetic
+```
+
+Expected output of `04_survival.py` — the synthetic student is built to keep head nodes and
+lose the rest, and the audit should say so:
+
+```
+bucket    teacher  student   kept|teacher
+head        1.000    1.000          1.000
+torso       1.000    0.000          0.000
+tail        1.000    0.000          0.000
+taxonomic F  teacher=0.960  student=0.556
+```
+
+### 3. Data
+
+Set roots in `configs/*.yaml`.
+
+| Dataset | Hierarchy | Queries | Notes |
+|---|---|---|---|
+| Stanford Online Products | super class (12) → class (11,316) | no | `Ebay_test.txt` + images; tail = classes with few images |
+| iNaturalist 2021 | kingdom → … → species | no | `val.json` (100k) or `train_mini.json`; true long tail |
+| Amazon ESCI + SQID | product category path | **yes** (ESCI labels) | enables `02_retrieval.py` |
+| Flickr30k / COCO (karpathy) | none | yes | Recall@K sanity check only |
+
+### 4. Models
+
+`audit/models.py` registers teacher→student pairs. Hub tags are the published ones; verify
+before a full run.
+
+| Student | Teacher | Backend |
+|---|---|---|
+| TinyCLIP ViT-61M/32, ViT-39M/16 | OpenCLIP ViT-B/32 LAION-400M | HF `transformers` |
+| MobileCLIP S0 / S2 / B | OpenCLIP ViT-L/14 DataComp | `open_clip` ≥ 2.26 |
+| CLIP-KD ViT-B/16 | OpenCLIP ViT-L/14 LAION-400M | `open_clip`, local checkpoint |
+| DIME-FM Distill-ViT-B/32 | CLIP ViT-L/14 | `open_clip`, local checkpoint |
+
+Put downloaded checkpoints in `checkpoints/` and point the registry's `pretrained` at them.
+
+### 5. Run the audit (SOP, TinyCLIP pair)
+
+```bash
+python scripts/01_embed.py    --config configs/sop.yaml --models openclip_vitb32_laion400m tinyclip_vit63m32
+python scripts/03_cluster.py  --run runs/sop --models openclip_vitb32_laion400m tinyclip_vit63m32 \
+                              --seeds 0 1 2 --match_gt --max_items 30000
+python scripts/04_survival.py --run runs/sop --students tinyclip_vit63m32 --seeds 0 1 2 --tau 0.5
+python scripts/05_predict.py  --run runs/sop --students tinyclip_vit63m32
+python scripts/06_report.py
+```
+
+List the teacher first in `03_cluster.py`: with `--match_gt` the leaf resolution is chosen on
+the first model so that cluster counts match the ground-truth node counts, then reused for
+every student. One call per teacher.
+
+For datasets with queries, add `python scripts/02_retrieval.py --run runs/esci_sqid --models ...`
+before `06_report.py` to get the Recall@K columns.
+
+---
+
+## Metrics
+
+| Column in `audit_summary.md` | Meaning |
+|---|---|
+| `kept_head / kept_torso / kept_tail` | teacher-relative survival: of nodes the teacher resolved, fraction the student resolved, per size bucket |
+| `teacher_* / student_*` | absolute survival rate per bucket |
+| `taxF_teacher / taxF_student` | taxonomic F over parent→child pairs of the induced tree vs ground truth |
+| `nmi_student_vs_teacher_fine` | NMI between student and teacher leaf partitions |
+| `R@10`, `R@10_{head,torso,tail}` | retrieval recall overall and per node bucket (datasets with queries) |
+| `pred_auc`, `pred_auc_size` | AUC for predicting student survival from (size, geometry) and from size alone |
+
+Controls built in: identical k, resolution, agglomeration and seeds for teacher and student;
+teacher-relative survival excludes nodes the teacher never resolved; multiple seeds with
+std; `--tau` sweep; ground truth is used only in evaluation, never in clustering.
+
+---
+
+## Citation
+
+```bibtex
+@software{kept2026,
+  title  = {KEPT: Knowledge Evaluation of Preserved Taxonomy},
+  author = {Bhatia, Divyansh and Mehala, N.},
+  year   = {2026},
+  url    = {https://github.com/<your-handle>/kept}
+}
+```
+
+## Related work this builds on
+
+Hooker et al., *What Do Compressed Deep Neural Networks Forget?* (compression hits the long tail — for classifiers) ·
+Udandarao et al., *No "Zero-Shot" Without Exponential Data* (concept frequency predicts VLM performance) ·
+Stanton et al., *Does Knowledge Distillation Really Work?* (student–teacher fidelity) ·
+Alper & Averbuch-Elor, *Emergent Visual-Semantic Hierarchies in Image-Text Representations* (VLM spaces carry hierarchy) ·
+TinyCLIP, CLIP-KD, MobileCLIP, DIME-FM (the audited students).

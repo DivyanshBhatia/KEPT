@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+runs/
+report/
+checkpoints/
+*.npy
+*.npz
+*.pt
+*.tar.gz
+*.zip
+.DS_Store

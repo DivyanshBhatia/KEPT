@@ -1,0 +1,6 @@
+dataset:
+  loader: sop
+  args:
+    root: /data/Stanford_Online_Products
+    split: test            # 60,502 images, 11,316 classes, 12 super classes
+    max_items: null

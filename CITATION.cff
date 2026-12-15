@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+title: "KEPT: Knowledge Evaluation of Preserved Taxonomy — a concept-level audit of distilled vision-language retrievers"
+message: "If you use this toolkit, please cite it."
+type: software
+authors:
+  - family-names: Bhatia
+    given-names: Divyansh
+  - family-names: Mehala
+    given-names: N.
+    affiliation: Vidyashilp University
+year: 2026
+repository-code: "https://github.com/<your-handle>/kept"
+license: MIT

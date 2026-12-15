@@ -1,0 +1,6 @@
+dataset:
+  loader: karpathy
+  args:
+    root: /data/flickr30k
+    json_name: dataset_flickr30k.json
+    split: test

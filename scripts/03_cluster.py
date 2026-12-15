@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Induce a hierarchy (kNN → Leiden at several resolutions) from each model's embeddings.
+
+Same k, resolutions and seeds for every model. Several seeds so clustering variance
+can be reported (reviewers will ask).
+
+    python scripts/03_cluster.py --run runs/sop --models openclip_vitb32_laion400m tinyclip_vit63m32 \
+        --resolutions 0.1 0.3 1 3 --k 15 --seeds 0 1 2
+Writes runs/<dataset>/<model>/induced_seed<s>.npz
+"""
+import argparse, os, sys, time
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from audit import hierarchy
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run", required=True)
+    ap.add_argument("--models", nargs="+", required=True)
+    ap.add_argument("--resolutions", nargs="+", type=float, default=[0.1, 0.3, 1.0, 3.0])
+    ap.add_argument("--k", type=int, default=15)
+    ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
+    ap.add_argument("--max_items", type=int, default=None, help="subsample for speed (same subset for all models)")
+    ap.add_argument("--match_gt", action="store_true",
+                    help="pick resolutions on the FIRST model (the teacher) so cluster counts match the "
+                         "ground-truth node counts per level; reuse them for all other models")
+    args = ap.parse_args()
+    resolutions = list(args.resolutions)
+
+    sub = None
+    for m in args.models:
+        d = os.path.join(args.run, m)
+        E = np.load(os.path.join(d, "items.npy"))
+        if args.max_items and E.shape[0] > args.max_items:
+            if sub is None:
+                sub = np.random.default_rng(0).choice(E.shape[0], args.max_items, replace=False)
+            E = E[sub]
+        if args.match_gt and m == args.models[0]:
+            import json
+            corpus = json.load(open(os.path.join(args.run, "corpus.json")))
+            idx = sub if sub is not None else range(len(corpus["items"]))
+            paths = [tuple(corpus["items"][i]["path"]) for i in idx]
+            targets = [len({p[: l + 1] for p in paths}) for l in range(1, len(corpus["level_names"]))]
+            g = hierarchy.knn_graph(E, k=args.k, seed=args.seeds[0])
+            leaf_res = hierarchy.auto_resolutions(g, targets[-1:], seed=args.seeds[0])[0]
+            print(f"leaf resolution {leaf_res:.3g} for {targets[-1]} GT leaves; coarse levels agglomerated to {targets[:-1]}")
+            json.dump({"leaf_resolution": leaf_res, "targets": targets},
+                      open(os.path.join(args.run, "resolutions.json"), "w"))
+            matched = (leaf_res, targets[:-1])
+        for s in args.seeds:
+            out = os.path.join(d, f"induced_seed{s}.npz")
+            if os.path.exists(out):
+                continue
+            t0 = time.time()
+            if args.match_gt:
+                ind = hierarchy.induce_nested(E, matched[0], matched[1], k=args.k, seed=s)
+            else:
+                ind = hierarchy.induce(E, resolutions=resolutions, k=args.k, seed=s)
+            np.savez(out, resolutions=np.array(ind.resolutions),
+                     partitions=np.stack(ind.partitions),
+                     tree=np.array(sorted(ind.tree), dtype=np.int64).reshape(-1, 4),
+                     subset=sub if sub is not None else np.arange(E.shape[0]))
+            print(f"{m} seed{s}: clusters per level "
+                  f"{[int(p.max())+1 for p in ind.partitions]} in {time.time()-t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,7 @@
+dataset:
+  loader: esci_sqid
+  args:
+    esci_root: /data/esci
+    sqid_root: /data/sqid
+    locale: us
+    max_items: null
