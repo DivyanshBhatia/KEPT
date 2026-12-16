@@ -65,7 +65,8 @@ kept/
 │   ├── 03_cluster.py     # induce hierarchies, several seeds
 │   ├── 04_survival.py    # the audit: survival by bucket, NMI, taxonomic F, teacher-relative survival
 │   ├── 05_predict.py     # logistic predictor of survival from size + teacher geometry
-│   └── 06_report.py      # collect everything into report/audit_summary.{csv,md}
+│   ├── 06_report.py      # collect everything into report/audit_summary.{csv,md}
+│   └── 07_controls.py    # clustering-noise ceiling (teacher vs itself across seeds) and PCA dimensionality baseline
 ├── configs/              # dataset roots and splits
 ├── requirements.txt
 ├── CITATION.cff
@@ -128,7 +129,8 @@ before a full run.
 | Student | Teacher | Backend |
 |---|---|---|
 | TinyCLIP ViT-61M/32, ViT-39M/16 | OpenCLIP ViT-B/32 LAION-400M | HF `transformers` |
-| MobileCLIP S0 / S2 / B | OpenCLIP ViT-L/14 DataComp | `open_clip` ≥ 2.26 |
+| MobileCLIP S1 / S2 / B | OpenCLIP ViT-L/14 DataComp | `open_clip` ≥ 2.26 |
+| MobileCLIP2 S0 / S2 / B | DFN ViT-L/14 (DataComp ViT-L/14 used as proxy) | `open_clip` ≥ 3.0 |
 | CLIP-KD ViT-B/16 | OpenCLIP ViT-L/14 LAION-400M | `open_clip`, local checkpoint |
 | DIME-FM Distill-ViT-B/32 | CLIP ViT-L/14 | `open_clip`, local checkpoint |
 
@@ -139,11 +141,15 @@ Put downloaded checkpoints in `checkpoints/` and point the registry's `pretraine
 ```bash
 python scripts/01_embed.py    --config configs/sop.yaml --models openclip_vitb32_laion400m tinyclip_vit63m32
 python scripts/03_cluster.py  --run runs/sop --models openclip_vitb32_laion400m tinyclip_vit63m32 \
-                              --seeds 0 1 2 --match_gt --max_items 30000
+                              --seeds 0 1 2 --match_gt --k 8
 python scripts/04_survival.py --run runs/sop --students tinyclip_vit63m32 --seeds 0 1 2 --tau 0.5
 python scripts/05_predict.py  --run runs/sop --students tinyclip_vit63m32
 python scripts/06_report.py
 ```
+
+Choose `--k` by items per leaf node: SOP classes have ~5 images, so `--k 8`; iNaturalist species have
+dozens, so the default 15 is fine. Use `--max_items` only on corpora with many items per node (iNat
+`train_mini`, full ESCI) — subsampling SOP pushes most classes under `min_size`.
 
 List the teacher first in `03_cluster.py`: with `--match_gt` the leaf resolution is chosen on
 the first model so that cluster counts match the ground-truth node counts, then reused for
@@ -164,6 +170,8 @@ before `06_report.py` to get the Recall@K columns.
 | `nmi_student_vs_teacher_fine` | NMI between student and teacher leaf partitions |
 | `R@10`, `R@10_{head,torso,tail}` | retrieval recall overall and per node bucket (datasets with queries) |
 | `pred_auc`, `pred_auc_size` | AUC for predicting student survival from (size, geometry) and from size alone |
+
+Run `07_controls.py` for the two bounding controls: the teacher-vs-itself ceiling across seeds, and a PCA projection of the teacher audited as a pseudo-student.
 
 Controls built in: identical k, resolution, agglomeration and seeds for teacher and student;
 teacher-relative survival excludes nodes the teacher never resolved; multiple seeds with

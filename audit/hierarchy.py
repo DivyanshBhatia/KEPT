@@ -109,6 +109,9 @@ def auto_resolutions(g, targets: Sequence[int], seed: int = 0, lo: float = 0.01,
 
     out = []
     for t in targets:
+        # grow the upper bound until it yields at least the target count (or give up at 1e5)
+        while count(hi) < t and hi < 1e5:
+            hi *= 4
         a, b = np.log(lo), np.log(hi)
         for _ in range(iters):
             m = 0.5 * (a + b)

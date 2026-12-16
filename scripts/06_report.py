@@ -45,6 +45,8 @@ def main():
             p = json.load(open(pp)); row["pred_auc"] = np.mean(p["auc_all"]); row["pred_auc_size"] = np.mean(p["auc_size"])
         rows.append(row)
 
+    if not rows:
+        print(f"no survival_*.json found under {args.runs}; run 04_survival.py first"); return
     df = pd.DataFrame(rows).sort_values(["dataset", "student"])
     df.to_csv(os.path.join(args.out, "audit_summary.csv"), index=False)
     cols = ["dataset", "student", "kept_head", "kept_torso", "kept_tail", "taxF_teacher", "taxF_student", "nmi_student_vs_teacher_fine"]

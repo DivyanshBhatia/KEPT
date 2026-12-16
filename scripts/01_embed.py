@@ -26,6 +26,16 @@ def main():
     corpus = datasets.LOADERS[cfg["dataset"]["loader"]](**cfg["dataset"]["args"])
     print(f"[{corpus.name}] {len(corpus.items)} items, {len(corpus.queries or [])} queries")
 
+    # corpus index shared by all models — written FIRST so a model failure never loses it
+    os.makedirs(os.path.join(args.out, corpus.name), exist_ok=True)
+    # corpus index shared by all models
+    idx_path = os.path.join(args.out, corpus.name, "corpus.json")
+    if not os.path.exists(idx_path):
+        json.dump({"name": corpus.name, "level_names": corpus.level_names,
+                   "items": [{"id": it["id"], "path": list(it["path"])} for it in corpus.items],
+                   "queries": [{"id": q["id"], "relevant": sorted(q["relevant"])} for q in (corpus.queries or [])]},
+                  open(idx_path, "w"))
+
     for name in args.models:
         spec = models.REGISTRY[name]
         out = os.path.join(args.out, corpus.name, name)
@@ -47,13 +57,6 @@ def main():
                   open(os.path.join(out, "meta.json"), "w"), indent=2)
         print(f"  {name}: {E.shape} in {time.time()-t0:.0f}s")
 
-    # corpus index shared by all models
-    idx_path = os.path.join(args.out, corpus.name, "corpus.json")
-    if not os.path.exists(idx_path):
-        json.dump({"name": corpus.name, "level_names": corpus.level_names,
-                   "items": [{"id": it["id"], "path": list(it["path"])} for it in corpus.items],
-                   "queries": [{"id": q["id"], "relevant": sorted(q["relevant"])} for q in (corpus.queries or [])]},
-                  open(idx_path, "w"))
 
 
 if __name__ == "__main__":

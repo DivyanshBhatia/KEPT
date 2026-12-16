@@ -45,7 +45,11 @@ def main():
             targets = [len({p[: l + 1] for p in paths}) for l in range(1, len(corpus["level_names"]))]
             g = hierarchy.knn_graph(E, k=args.k, seed=args.seeds[0])
             leaf_res = hierarchy.auto_resolutions(g, targets[-1:], seed=args.seeds[0])[0]
-            print(f"leaf resolution {leaf_res:.3g} for {targets[-1]} GT leaves; coarse levels agglomerated to {targets[:-1]}")
+            n_leaf = int(hierarchy.leiden_levels(g, [leaf_res], seed=args.seeds[0])[0].max()) + 1
+            print(f"leaf resolution {leaf_res:.3g} → {n_leaf} clusters for {targets[-1]} GT leaves "
+                  f"(ratio {n_leaf/targets[-1]:.2f}); coarse levels agglomerated to {targets[:-1]}")
+            if n_leaf < 0.7 * targets[-1]:
+                print("  WARNING: graph cannot be split finely enough; try a smaller --k (5–8 for ~5-item classes)")
             json.dump({"leaf_resolution": leaf_res, "targets": targets},
                       open(os.path.join(args.run, "resolutions.json"), "w"))
             matched = (leaf_res, targets[:-1])

@@ -70,11 +70,11 @@ REGISTRY: dict[str, ModelSpec] = {
         teacher="openclip_vitb32_laion400m",
         notes="Smaller TinyCLIP; trained on YFCC-15M.",
     ),
-    "mobileclip_s0": ModelSpec(
-        name="mobileclip_s0", role="student", backend="open_clip",
-        model_name="MobileCLIP-S0", pretrained="datacompdr",
+    "mobileclip_s1": ModelSpec(
+        name="mobileclip_s1", role="student", backend="open_clip",
+        model_name="MobileCLIP-S1", pretrained="datacompdr",
         teacher="openclip_vitl14_datacomp",
-        notes="MobileCLIP (CVPR'24). Needs open_clip >= 2.26 with mobileclip configs.",
+        notes="MobileCLIP (CVPR'24). open_clip ships S1/S2/B configs (S0 is only in Apple's package).",
     ),
     "mobileclip_s2": ModelSpec(
         name="mobileclip_s2", role="student", backend="open_clip",
@@ -85,6 +85,22 @@ REGISTRY: dict[str, ModelSpec] = {
         name="mobileclip_b", role="student", backend="open_clip",
         model_name="MobileCLIP-B", pretrained="datacompdr",
         teacher="openclip_vitl14_datacomp",
+    ),
+    # MobileCLIP2 (TMLR'25): same recipe, DFN-2B teachers; a second size sweep
+    "mobileclip2_s0": ModelSpec(
+        name="mobileclip2_s0", role="student", backend="open_clip",
+        model_name="MobileCLIP2-S0", pretrained="dfndr2b",
+        teacher="openclip_vitl14_datacomp",
+        notes="MobileCLIP2 students were distilled from DFN ViT-L/14 ensembles; the DataComp ViT-L/14 "
+              "is the closest public teacher. Treat teacher-relative numbers for this family as approximate.",
+    ),
+    "mobileclip2_s2": ModelSpec(
+        name="mobileclip2_s2", role="student", backend="open_clip",
+        model_name="MobileCLIP2-S2", pretrained="dfndr2b", teacher="openclip_vitl14_datacomp",
+    ),
+    "mobileclip2_b": ModelSpec(
+        name="mobileclip2_b", role="student", backend="open_clip",
+        model_name="MobileCLIP2-B", pretrained="dfndr2b", teacher="openclip_vitl14_datacomp",
     ),
     "clipkd_vitb16": ModelSpec(
         name="clipkd_vitb16", role="student", backend="open_clip",
