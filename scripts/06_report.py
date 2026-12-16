@@ -30,6 +30,13 @@ def main():
             v = [d["seeds"][s]["teacher_relative"][str(deepest)].get(b, {}).get("rate", np.nan) for s in seeds]
             row[f"kept_{b}"] = np.nanmean(v)
             row[f"kept_{b}_std"] = np.nanstd(v)
+        # ceiling normalisation, if 07_controls.py --ceiling was run for this teacher
+        cp = os.path.join(args.runs, ds, f"ceiling_{d['teacher']}.json")
+        if os.path.exists(cp):
+            ceil = json.load(open(cp))
+            for b in ("head", "torso", "tail"):
+                if ceil.get(b):
+                    row[f"kept_{b}_norm"] = row[f"kept_{b}"] / ceil[b]
         row["taxF_teacher"] = np.mean([d["seeds"][s]["teacher"]["taxonomic"]["f"] for s in seeds])
         row["taxF_student"] = np.mean([d["seeds"][s]["student"]["taxonomic"]["f"] for s in seeds])
         last = max(int(k) for k in d["seeds"][seeds[0]]["agreement"])
@@ -49,7 +56,9 @@ def main():
         print(f"no survival_*.json found under {args.runs}; run 04_survival.py first"); return
     df = pd.DataFrame(rows).sort_values(["dataset", "student"])
     df.to_csv(os.path.join(args.out, "audit_summary.csv"), index=False)
-    cols = ["dataset", "student", "kept_head", "kept_torso", "kept_tail", "taxF_teacher", "taxF_student", "nmi_student_vs_teacher_fine"]
+    cols = ["dataset", "student", "kept_head", "kept_torso", "kept_tail",
+            "kept_head_norm", "kept_torso_norm", "kept_tail_norm",
+            "taxF_teacher", "taxF_student", "nmi_student_vs_teacher_fine"]
     cols = [c for c in cols if c in df.columns] + [c for c in ("R@10", "pred_auc") if c in df.columns]
     md = df[cols].to_markdown(index=False, floatfmt=".3f")
     open(os.path.join(args.out, "audit_summary.md"), "w").write(md + "\n")
