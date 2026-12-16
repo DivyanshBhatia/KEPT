@@ -34,6 +34,7 @@ def main():
     ap.add_argument("--tau", type=float, default=0.5)
     ap.add_argument("--min_size", type=int, default=5)
     ap.add_argument("--pca", type=int, default=None)
+    ap.add_argument("--min_nodes", type=int, default=20, help="ceiling buckets need this many resolved nodes")
     args = ap.parse_args()
 
     d = os.path.join(args.run, args.teacher)
@@ -82,7 +83,7 @@ def main():
                         for b in (buckets[n], "all"):
                             kept[b][0] += 1; kept[b][1] += k
                 for b in ("head", "torso", "tail", "all"):
-                    if kept[b][0]:
+                    if kept[b][0] >= args.min_nodes:
                         agg[b].append(kept[b][1] / kept[b][0])
             row = {b: float(np.mean(agg[b])) if agg[b] else None for b in ("head", "torso", "tail", "all")}
             result[str(lvl)] = row

@@ -16,6 +16,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True)
     ap.add_argument("--students", nargs="+", required=True)
+    ap.add_argument("--min_nodes", type=int, default=20, help="hide a bucket with fewer teacher-resolved nodes (per seed)")
     args = ap.parse_args()
     corpus = json.load(open(os.path.join(args.run, "corpus.json")))
     names = corpus["level_names"]
@@ -38,6 +39,8 @@ def main():
                 r = [x for x in r if x]
                 if not r:
                     cells.append(f"{'-':>13s}"); continue
+                if np.mean([x["teacher_resolved"] for x in r]) < args.min_nodes:
+                    cells.append(f"{'(n<%d)' % args.min_nodes:>13s}"); continue
                 rate = np.mean([x["rate"] for x in r])
                 tot[0] += sum(x["teacher_resolved"] for x in r); tot[1] += sum(x["student_kept"] for x in r)
                 c = ceil.get(L, {}).get(b)
