@@ -54,36 +54,42 @@ def main():
 
     if args.ceiling:
         corpus = json.load(open(os.path.join(args.run, "corpus.json")))
-        lvl = len(corpus["level_names"]) - 1
-        surv = {}
-        for s in args.seeds:
-            z = np.load(os.path.join(d, f"induced_seed{s}.npz"))
-            subset, parts = z["subset"], list(z["partitions"])
-            paths = [tuple(corpus["items"][i]["path"][: lvl + 1]) for i in subset]
-            ns = defaultdict(set)
-            for i, p in enumerate(paths):
-                ns[p].add(i)
-            surv[s] = metrics.node_survival(dict(ns), cluster_sets(parts[-1]), tau=args.tau, min_size=args.min_size)
-        sizes = {n: r["size"] for n, r in surv[args.seeds[0]].items()}
-        buckets = metrics.bucketize(sizes)
-        print(f"clustering-noise ceiling for {args.teacher} (GT level {lvl}, tau={args.tau})")
-        print(f"{'seeds':8s} {'head':>8s} {'torso':>8s} {'tail':>8s} {'all':>8s}")
-        agg = defaultdict(list)
-        for i, j in combinations(args.seeds, 2):
-            kept = defaultdict(lambda: [0, 0])
-            for n, r in surv[i].items():
-                if r["survived"]:
-                    kept[buckets[n]][0] += 1; kept["all"][0] += 1
-                    k = int(surv[j][n]["survived"])
-                    kept[buckets[n]][1] += k; kept["all"][1] += k
-            row = {b: kept[b][1] / max(kept[b][0], 1) for b in ("head", "torso", "tail", "all")}
-            for b, v in row.items():
-                agg[b].append(v)
-            print(f"{i}->{j:<5d} " + " ".join(f"{row[b]:8.3f}" for b in ("head", "torso", "tail", "all")))
-        print(f"{'mean':8s} " + " ".join(f"{np.mean(agg[b]):8.3f}" for b in ("head", "torso", "tail", "all")))
-        json.dump({b: float(np.mean(v)) for b, v in agg.items()},
-                  open(os.path.join(args.run, f"ceiling_{args.teacher}.json"), "w"), indent=2)
-
+        n_levels = len(corpus["level_names"])
+        result = {}
+        print(f"clustering-noise ceiling for {args.teacher} (tau={args.tau}); kept = resolved at seed i AND seed j / resolved at seed i")
+        print(f"{'level':>5s} {'nodes':>6s} {'head':>8s} {'torso':>8s} {'tail':>8s} {'all':>8s}")
+        loaded = {s: np.load(os.path.join(d, f"induced_seed{s}.npz")) for s in args.seeds}
+        for lvl in range(1, n_levels):
+            surv = {}
+            for s in args.seeds:
+                z = loaded[s]; subset, parts = z["subset"], list(z["partitions"])
+                pl = lvl - 1 if len(parts) == n_levels - 1 else len(parts) - 1
+                paths = [tuple(corpus["items"][i]["path"][: lvl + 1]) for i in subset]
+                ns = defaultdict(set)
+                for i, p in enumerate(paths):
+                    ns[p].add(i)
+                surv[s] = metrics.node_survival(dict(ns), cluster_sets(parts[pl]), tau=args.tau, min_size=args.min_size)
+            if len(surv[args.seeds[0]]) < 3:
+                continue
+            sizes = {n: r["size"] for n, r in surv[args.seeds[0]].items()}
+            buckets = metrics.bucketize(sizes)
+            agg = defaultdict(list)
+            for i, j in combinations(args.seeds, 2):
+                kept = defaultdict(lambda: [0, 0])
+                for n, r in surv[i].items():
+                    if r["survived"]:
+                        k = int(surv[j][n]["survived"])
+                        for b in (buckets[n], "all"):
+                            kept[b][0] += 1; kept[b][1] += k
+                for b in ("head", "torso", "tail", "all"):
+                    if kept[b][0]:
+                        agg[b].append(kept[b][1] / kept[b][0])
+            row = {b: float(np.mean(agg[b])) if agg[b] else None for b in ("head", "torso", "tail", "all")}
+            result[str(lvl)] = row
+            print(f"{lvl:5d} {len(sizes):6d} " + " ".join(f"{row[b]:8.3f}" if row[b] is not None else f"{'-':>8s}" for b in ("head", "torso", "tail", "all")))
+        # keep the deepest level at the top level of the json for 06_report backward compatibility
+        deepest = result[max(result, key=int)]
+        json.dump({**deepest, "levels": result}, open(os.path.join(args.run, f"ceiling_{args.teacher}.json"), "w"), indent=2)
 
 if __name__ == "__main__":
     main()
