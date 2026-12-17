@@ -47,9 +47,12 @@ def main():
             r = json.load(open(rp)); row["R@10"] = r["overall"]["10"]
             for b in ("head", "torso", "tail"):
                 row[f"R@10_{b}"] = r["by_bucket"].get(b, {}).get("recall@10")
-        pp = os.path.join(args.runs, ds, f"predict_{d['student']}.json")
-        if os.path.exists(pp):
-            p = json.load(open(pp)); row["pred_auc"] = np.mean(p["auc_all"]); row["pred_auc_size"] = np.mean(p["auc_size"])
+        pps = glob.glob(os.path.join(args.runs, ds, f"predict_{d['student']}_L*.json"))
+        if pps:
+            p = max((json.load(open(x)) for x in pps), key=lambda q: q["n"])
+            row["pred_level"] = p["level"]; row["pred_n"] = p["n"]
+            row["pred_auc"] = np.mean(p["auc_all"]); row["pred_auc_size"] = np.mean(p["auc_size"])
+            row["pred_auc_geom"] = np.mean(p.get("auc_geometry", [np.nan]))
         rows.append(row)
 
     if not rows:

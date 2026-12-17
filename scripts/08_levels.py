@@ -17,7 +17,9 @@ def main():
     ap.add_argument("--run", required=True)
     ap.add_argument("--students", nargs="+", required=True)
     ap.add_argument("--min_nodes", type=int, default=20, help="hide a bucket with fewer teacher-resolved nodes (per seed)")
+    ap.add_argument("--bootstrap", type=int, default=0, help="bootstrap resamples over nodes for 95%% CIs (e.g. 1000)")
     args = ap.parse_args()
+    rng = np.random.default_rng(0)
     corpus = json.load(open(os.path.join(args.run, "corpus.json")))
     names = corpus["level_names"]
     for s_name in args.students:
@@ -44,7 +46,25 @@ def main():
                 rate = np.mean([x["rate"] for x in r])
                 tot[0] += sum(x["teacher_resolved"] for x in r); tot[1] += sum(x["student_kept"] for x in r)
                 c = ceil.get(L, {}).get(b)
-                cells.append(f"{rate:5.3f} [{rate / c:5.3f}]" if c else f"{rate:5.3f} [  -  ]")
+                cell = f"{rate:5.3f} [{rate / c:5.3f}]" if c else f"{rate:5.3f} [  -  ]"
+                if args.bootstrap:
+                    # node-level outcomes pooled over seeds: 1 if student kept a teacher-resolved node
+                    outcomes = []
+                    for s in seeds:
+                        tn = d["seeds"][s]["teacher"]["levels"][L]["nodes"]
+                        sn = d["seeds"][s]["student"]["levels"][L]["nodes"]
+                        sizes = {n: v["size"] for n, v in tn.items() if v["survived"]}
+                        if len(sizes) < 3:
+                            continue
+                        from audit.metrics import bucketize
+                        bk = bucketize({tuple(n.split(" > ")): sz for n, sz in sizes.items()})
+                        outcomes += [int(sn[n]["survived"]) for n in sizes if bk[tuple(n.split(" > "))] == b]
+                    if outcomes:
+                        o = np.array(outcomes)
+                        bs = [o[rng.integers(0, len(o), len(o))].mean() for _ in range(args.bootstrap)]
+                        lo, hi = np.percentile(bs, [2.5, 97.5])
+                        cell += f" ({lo:.2f}-{hi:.2f})"
+                cells.append(cell)
             allr = tot[1] / tot[0] if tot[0] else float("nan")
             print(f"{lvl:5d} {names[lvl][:12]:12s} {n_nodes:6d} {t_rate:8.3f} | " + " ".join(cells) + f" | {allr:6.3f}")
 

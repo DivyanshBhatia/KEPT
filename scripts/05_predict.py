@@ -24,7 +24,20 @@ def main():
     ap.add_argument("--students", nargs="+", required=True)
     ap.add_argument("--level", type=int, default=-1)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--extra_feature", default=None,
+                    help="CSV with columns node,value — e.g. pretraining-frequency estimates; node key uses ' > ' "
+                         "between path components exactly as in survival_*.json")
     args = ap.parse_args()
+    extra = {}
+    if args.extra_feature:
+        import csv
+        with open(args.extra_feature) as f:
+            for row in csv.DictReader(f):
+                try:
+                    extra[row["node"]] = float(row["value"])
+                except ValueError:
+                    pass
+        print(f"loaded {len(extra)} external feature values from {args.extra_feature}")
 
     corpus = json.load(open(os.path.join(args.run, "corpus.json")))
     lvl = args.level if args.level >= 0 else len(corpus["level_names"]) - 1
@@ -50,25 +63,37 @@ def main():
             node = tuple(key.split(" > "))
             if node not in geo:
                 continue
-            X.append([np.log(r["size"]), geo[node]["tightness"], geo[node]["separation"]])
+            feats = [np.log(r["size"]), geo[node]["tightness"], geo[node]["separation"]]
+            if extra:
+                if key not in extra:
+                    continue
+                feats.append(np.log1p(extra[key]))
+            X.append(feats)
             y.append(int(sn[key]["survived"]))
             names.append(key)
         X, y = np.array(X), np.array(y)
         if len(set(y)) < 2:
             print(f"{s_name}: all nodes {'survived' if y.all() else 'lost'}; nothing to predict"); continue
-        clf = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
-        auc = cross_val_score(clf, X, y, cv=5, scoring="roc_auc")
-        clf.fit(X, y)
+        feat_names = ["log_size", "teacher_tightness", "teacher_separation"] + (["log_extra"] if extra else [])
+        def cv_auc(cols):
+            m = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
+            return cross_val_score(m, X[:, cols], y, cv=5, scoring="roc_auc")
+        auc = cv_auc(list(range(X.shape[1])))
+        auc_f = cv_auc([0])
+        auc_g = cv_auc([1, 2])
+        clf = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000)).fit(X, y)
         coef = clf[-1].coef_[0]
-        # frequency alone
-        auc_f = cross_val_score(make_pipeline(StandardScaler(), LogisticRegression()), X[:, :1], y, cv=5, scoring="roc_auc")
         print(f"{t_name} → {s_name} (level {lvl}, n={len(y)}, lost={int((1-y).sum())})")
-        print(f"  AUC all features  = {auc.mean():.3f} ± {auc.std():.3f}")
-        print(f"  AUC log-size only = {auc_f.mean():.3f} ± {auc_f.std():.3f}")
-        print(f"  coef: log_size={coef[0]:+.2f} tightness={coef[1]:+.2f} separation={coef[2]:+.2f}")
-        json.dump({"auc_all": auc.tolist(), "auc_size": auc_f.tolist(), "coef": coef.tolist(),
-                   "features": ["log_size", "teacher_tightness", "teacher_separation"], "n": int(len(y))},
-                  open(os.path.join(args.run, f"predict_{s_name}.json"), "w"), indent=2)
+        print(f"  AUC all features      = {auc.mean():.3f} ± {auc.std():.3f}")
+        print(f"  AUC log-size only     = {auc_f.mean():.3f} ± {auc_f.std():.3f}")
+        print(f"  AUC geometry only     = {auc_g.mean():.3f} ± {auc_g.std():.3f}")
+        if extra:
+            auc_e = cv_auc([X.shape[1] - 1])
+            print(f"  AUC extra only        = {auc_e.mean():.3f} ± {auc_e.std():.3f}")
+        print("  coef: " + " ".join(f"{n}={c:+.2f}" for n, c in zip(feat_names, coef)))
+        out = {"level": lvl, "n": int(len(y)), "auc_all": auc.tolist(), "auc_size": auc_f.tolist(),
+               "auc_geometry": auc_g.tolist(), "coef": coef.tolist(), "features": feat_names}
+        json.dump(out, open(os.path.join(args.run, f"predict_{s_name}_L{lvl}.json"), "w"), indent=2)
 
 
 if __name__ == "__main__":
