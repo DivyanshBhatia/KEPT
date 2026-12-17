@@ -172,16 +172,30 @@ def load_encoder(spec: ModelSpec, device: Optional[str] = None, batch_size: int 
         model = CLIPModel.from_pretrained(spec.model_name).to(device).eval()
         proc = CLIPProcessor.from_pretrained(spec.model_name)
 
+        def _as_tensor(x):
+            # transformers >= 4.5x returns output objects from get_*_features; older returns tensors
+            if torch.is_tensor(x):
+                return x
+            for attr in ("image_embeds", "text_embeds", "pooler_output"):
+                if getattr(x, attr, None) is not None:
+                    return getattr(x, attr)
+            return x[0]
+
         @torch.no_grad()
         def _img(paths):
             ims = [Image.open(p).convert("RGB") for p in paths]
             inp = proc(images=ims, return_tensors="pt").to(device)
-            return model.get_image_features(**inp).float().cpu().numpy()
+            # version-independent path: vision tower → pooled → visual_projection
+            vo = model.vision_model(pixel_values=inp["pixel_values"])
+            feats = model.visual_projection(_as_tensor(vo))
+            return feats.float().cpu().numpy()
 
         @torch.no_grad()
         def _txt(texts):
             inp = proc(text=texts, return_tensors="pt", padding=True, truncation=True).to(device)
-            return model.get_text_features(**inp).float().cpu().numpy()
+            to = model.text_model(input_ids=inp["input_ids"], attention_mask=inp.get("attention_mask"))
+            feats = model.text_projection(_as_tensor(to))
+            return feats.float().cpu().numpy()
     else:
         raise ValueError(f"unknown backend {spec.backend}")
 
