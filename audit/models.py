@@ -57,6 +57,12 @@ REGISTRY: dict[str, ModelSpec] = {
         notes="One of the DataComp teachers in the MobileCLIP ensemble.",
     ),
 
+    "openclip_vitl14_dfn2b": ModelSpec(
+        name="openclip_vitl14_dfn2b", role="teacher", backend="open_clip",
+        model_name="ViT-L-14", pretrained="dfn2b",
+        notes="DFN-2B ViT-L/14: the teacher family MobileCLIP2 was distilled from (ensemble of DFN models).",
+    ),
+
     # --- students ---------------------------------------------------------
     "tinyclip_vit63m32": ModelSpec(
         name="tinyclip_vit63m32", role="student", backend="hf",
@@ -90,17 +96,16 @@ REGISTRY: dict[str, ModelSpec] = {
     "mobileclip2_s0": ModelSpec(
         name="mobileclip2_s0", role="student", backend="open_clip",
         model_name="MobileCLIP2-S0", pretrained="dfndr2b",
-        teacher="openclip_vitl14_datacomp",
-        notes="MobileCLIP2 students were distilled from DFN ViT-L/14 ensembles; the DataComp ViT-L/14 "
-              "is the closest public teacher. Treat teacher-relative numbers for this family as approximate.",
+        teacher="openclip_vitl14_dfn2b",
+        notes="MobileCLIP2 (TMLR'25); distilled from an ensemble of DFN ViT-L/14 teachers — dfn2b is one of them.",
     ),
     "mobileclip2_s2": ModelSpec(
         name="mobileclip2_s2", role="student", backend="open_clip",
-        model_name="MobileCLIP2-S2", pretrained="dfndr2b", teacher="openclip_vitl14_datacomp",
+        model_name="MobileCLIP2-S2", pretrained="dfndr2b", teacher="openclip_vitl14_dfn2b",
     ),
     "mobileclip2_b": ModelSpec(
         name="mobileclip2_b", role="student", backend="open_clip",
-        model_name="MobileCLIP2-B", pretrained="dfndr2b", teacher="openclip_vitl14_datacomp",
+        model_name="MobileCLIP2-B", pretrained="dfndr2b", teacher="openclip_vitl14_dfn2b",
     ),
     "clipkd_vitb16": ModelSpec(
         name="clipkd_vitb16", role="student", backend="open_clip",
