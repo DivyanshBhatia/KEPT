@@ -11,6 +11,8 @@ Every entry returns a ``Encoder`` with ``encode_images(paths)`` and
 
 Model names / pretrained tags below are the ones published with each paper;
 verify against the current open_clip / HF hubs before a full run — tags move.
+LAION-400M and DFN checkpoints were trained with QuickGELU: load them with the
+"-quickgelu" model names or open_clip warns and the weights run on the wrong activation.
 """
 from __future__ import annotations
 
@@ -43,12 +45,12 @@ REGISTRY: dict[str, ModelSpec] = {
     # --- teachers ---------------------------------------------------------
     "openclip_vitl14_laion400m": ModelSpec(
         name="openclip_vitl14_laion400m", role="teacher", backend="open_clip",
-        model_name="ViT-L-14", pretrained="laion400m_e32",
+        model_name="ViT-L-14-quickgelu", pretrained="laion400m_e32",
         notes="Teacher used by CLIP-KD (ViT-L/14, LAION-400M).",
     ),
     "openclip_vitb32_laion400m": ModelSpec(
         name="openclip_vitb32_laion400m", role="teacher", backend="open_clip",
-        model_name="ViT-B-32", pretrained="laion400m_e32",
+        model_name="ViT-B-32-quickgelu", pretrained="laion400m_e32",
         notes="Teacher used by TinyCLIP (OpenCLIP ViT-B/32, LAION-400M).",
     ),
     "openclip_vitl14_datacomp": ModelSpec(
@@ -59,7 +61,7 @@ REGISTRY: dict[str, ModelSpec] = {
 
     "openclip_vitl14_dfn2b": ModelSpec(
         name="openclip_vitl14_dfn2b", role="teacher", backend="open_clip",
-        model_name="ViT-L-14", pretrained="dfn2b",
+        model_name="ViT-L-14-quickgelu", pretrained="dfn2b",
         notes="DFN-2B ViT-L/14: the teacher family MobileCLIP2 was distilled from (ensemble of DFN models).",
     ),
 
