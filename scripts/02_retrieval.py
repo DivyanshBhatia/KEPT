@@ -85,8 +85,9 @@ def main():
                "by_bucket": by_bucket, "n_nodes": len(sizes)}
         json.dump(res, open(os.path.join(d, f"retrieval_{args.mode}_L{lvl}.json"), "w"), indent=2)
         kk = max(per_node)
+        fmt = lambda v: f"{v:.3f}" if v is not None else "  -  "
         print(f"{m:34s} " + " ".join(f"R@{k}={overall[k]:.3f}" for k in overall)
-              + f" | R@{kk} head={by_bucket[f'R@{kk}_head']:.3f} torso={by_bucket[f'R@{kk}_torso']:.3f} tail={by_bucket[f'R@{kk}_tail']:.3f}")
+              + f" | R@{kk} head={fmt(by_bucket[f'R@{kk}_head'])} torso={fmt(by_bucket[f'R@{kk}_torso'])} tail={fmt(by_bucket[f'R@{kk}_tail'])}")
 
 
 if __name__ == "__main__":
