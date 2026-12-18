@@ -81,7 +81,7 @@ def main():
             ax.plot(np.exp(cx) if feat == "size" else cx, cy, marker="o", ms=3.5,
                     color="#444444" if is_ctrl else None, ls="--" if is_ctrl else "-", label=short(s))
         if ceil:
-            ax.axhline(ceil, color="#999999", lw=0.8, ls=":", label="teacher vs itself (ceiling)")
+            ax.axhline(ceil, color="#999999", lw=0.8, ls=":", label="ceiling (teacher vs itself, all nodes)")
         if feat == "size":
             ax.set_xscale("log")
             ax.xaxis.set_major_locator(LogLocator(base=10, subs=(1, 2, 3, 5)))

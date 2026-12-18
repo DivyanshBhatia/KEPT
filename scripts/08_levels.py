@@ -18,17 +18,18 @@ def main():
     ap.add_argument("--students", nargs="+", required=True)
     ap.add_argument("--min_nodes", type=int, default=20, help="hide a bucket with fewer teacher-resolved nodes (per seed)")
     ap.add_argument("--bootstrap", type=int, default=0, help="bootstrap resamples over nodes for 95%% CIs (e.g. 1000)")
+    ap.add_argument("--suffix", default="", help="read survival_<student><suffix>.json and ceiling_<teacher><suffix>.json (e.g. _union)")
     args = ap.parse_args()
     rng = np.random.default_rng(0)
     corpus = json.load(open(os.path.join(args.run, "corpus.json")))
     names = corpus["level_names"]
     for s_name in args.students:
-        d = json.load(open(os.path.join(args.run, f"survival_{s_name}.json")))
+        d = json.load(open(os.path.join(args.run, f"survival_{s_name}{args.suffix}.json")))
         t_name = d["teacher"]
-        cp = os.path.join(args.run, f"ceiling_{t_name}.json")
+        cp = os.path.join(args.run, f"ceiling_{t_name}{args.suffix}.json")
         ceil = json.load(open(cp)).get("levels", {}) if os.path.exists(cp) else {}
         seeds = list(d["seeds"])
-        print(f"\n== {t_name} -> {s_name}  (teacher-relative kept; [norm] = divided by seed-to-seed ceiling) ==")
+        print(f"\n== {t_name} -> {s_name}  (tau={d.get('tau','?')}, match={d.get('match','best')}; teacher-relative kept; [norm] = / ceiling) ==")
         print(f"{'level':>5s} {'name':12s} {'nodes':>6s} {'teacher':>8s} | {'head':>13s} {'torso':>13s} {'tail':>13s} | {'all':>6s}")
         for lvl in sorted({int(k) for s in seeds for k in d["seeds"][s]["teacher_relative"]}):
             L = str(lvl)

@@ -35,6 +35,7 @@ def main():
     ap.add_argument("--min_size", type=int, default=5)
     ap.add_argument("--pca", type=int, default=None)
     ap.add_argument("--min_nodes", type=int, default=20, help="ceiling buckets need this many resolved nodes")
+    ap.add_argument("--match", choices=["best", "union"], default="best")
     args = ap.parse_args()
 
     d = os.path.join(args.run, args.teacher)
@@ -69,7 +70,7 @@ def main():
                 ns = defaultdict(set)
                 for i, p in enumerate(paths):
                     ns[p].add(i)
-                surv[s] = metrics.node_survival(dict(ns), cluster_sets(parts[pl]), tau=args.tau, min_size=args.min_size)
+                surv[s] = metrics.node_survival(dict(ns), cluster_sets(parts[pl]), tau=args.tau, min_size=args.min_size, match=args.match)
             if len(surv[args.seeds[0]]) < 3:
                 continue
             sizes = {n: r["size"] for n, r in surv[args.seeds[0]].items()}
@@ -90,7 +91,8 @@ def main():
             print(f"{lvl:5d} {len(sizes):6d} " + " ".join(f"{row[b]:8.3f}" if row[b] is not None else f"{'-':>8s}" for b in ("head", "torso", "tail", "all")))
         # keep the deepest level at the top level of the json for 06_report backward compatibility
         deepest = result[max(result, key=int)]
-        json.dump({**deepest, "levels": result}, open(os.path.join(args.run, f"ceiling_{args.teacher}.json"), "w"), indent=2)
+        sfx = "" if args.match == "best" else f"_{args.match}"
+        json.dump({**deepest, "levels": result}, open(os.path.join(args.run, f"ceiling_{args.teacher}{sfx}.json"), "w"), indent=2)
 
 if __name__ == "__main__":
     main()

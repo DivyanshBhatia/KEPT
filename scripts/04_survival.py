@@ -44,7 +44,7 @@ def gt_levels_for(corpus, subset):
     return levels, labels, pairs
 
 
-def audit_model(d, seed, levels, labels, gt_pairs, tau, min_size):
+def audit_model(d, seed, levels, labels, gt_pairs, tau, min_size, match="best"):
     parts, tree, _ = load_induced(d, seed)
     res = {"levels": {}, "nmi_vs_gt": {}, "taxonomic": None}
     # survival: for each GT level, match against the induced partition with the closest
@@ -58,7 +58,7 @@ def audit_model(d, seed, levels, labels, gt_pairs, tau, min_size):
         else:
             pl = min(range(len(parts)), key=lambda i: abs(int(parts[i].max()) + 1 - n_nodes))
         clusters = cluster_sets(parts[pl])
-        surv = metrics.node_survival(ns, clusters, tau=tau, min_size=min_size)
+        surv = metrics.node_survival(ns, clusters, tau=tau, min_size=min_size, match=match)
         sizes = {n: r["size"] for n, r in surv.items()}
         buckets = metrics.bucketize(sizes)
         res["levels"][gl] = {"partition_level": pl, "n_nodes": len(surv),
@@ -77,18 +77,21 @@ def main():
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     ap.add_argument("--tau", type=float, default=0.5)
     ap.add_argument("--min_size", type=int, default=5)
+    ap.add_argument("--match", choices=["best", "union"], default="best",
+                    help="survival criterion: best single cluster (default) or union of clusters owned by the node")
     args = ap.parse_args()
+    suffix = "" if args.match == "best" else f"_{args.match}"
 
     corpus = json.load(open(os.path.join(args.run, "corpus.json")))
 
     for s_name in args.students:
         t_name = models.teacher_of(s_name, args.run)
-        out = {"teacher": t_name, "student": s_name, "seeds": {}}
+        out = {"teacher": t_name, "student": s_name, "tau": args.tau, "match": args.match, "seeds": {}}
         for seed in args.seeds:
             _, _, subset = load_induced(os.path.join(args.run, t_name), seed)
             levels, labels, gt_pairs = gt_levels_for(corpus, subset)
-            T, t_parts = audit_model(os.path.join(args.run, t_name), seed, levels, labels, gt_pairs, args.tau, args.min_size)
-            S, s_parts = audit_model(os.path.join(args.run, s_name), seed, levels, labels, gt_pairs, args.tau, args.min_size)
+            T, t_parts = audit_model(os.path.join(args.run, t_name), seed, levels, labels, gt_pairs, args.tau, args.min_size, args.match)
+            S, s_parts = audit_model(os.path.join(args.run, s_name), seed, levels, labels, gt_pairs, args.tau, args.min_size, args.match)
             # student vs teacher partition agreement, level by level
             agree = {l: metrics.agreement(t_parts[l], s_parts[l]) for l in range(len(t_parts))}
             # teacher-relative survival
@@ -105,11 +108,11 @@ def main():
                 rel[gl] = {b: {"teacher_resolved": v[0], "student_kept": v[1],
                                "rate": v[1] / max(v[0], 1)} for b, v in agg.items()}
             out["seeds"][seed] = {"teacher": T, "student": S, "agreement": agree, "teacher_relative": rel}
-        json.dump(out, open(os.path.join(args.run, f"survival_{s_name}.json"), "w"), indent=1)
+        json.dump(out, open(os.path.join(args.run, f"survival_{s_name}{suffix}.json"), "w"), indent=1)
 
         # headline: deepest GT level, averaged over seeds
         deepest = max(int(k) for k in out["seeds"][args.seeds[0]]["teacher"]["levels"])
-        print(f"\n== {t_name}  →  {s_name}   (GT level {deepest}, tau={args.tau}) ==")
+        print(f"\n== {t_name}  →  {s_name}   (GT level {deepest}, tau={args.tau}, match={args.match}) ==")
         print(f"{'bucket':8s} {'teacher':>8s} {'student':>8s} {'kept|teacher':>14s}")
         for b in ("head", "torso", "tail"):
             tv = np.mean([out["seeds"][s]["teacher"]["levels"][deepest]["by_bucket"].get(b, {}).get("survival_rate", np.nan) for s in args.seeds])

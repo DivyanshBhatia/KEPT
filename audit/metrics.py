@@ -77,15 +77,42 @@ def best_match(node: Set[int], clusters: Dict[int, Set[int]]) -> Tuple[int, floa
 
 
 def node_survival(node_sets: Dict[Tuple, Set[int]], clusters: Dict[int, Set[int]],
-                  tau: float = 0.5, min_size: int = 5) -> Dict[Tuple, dict]:
-    """For every ground-truth node (>= min_size items) record its best cluster match."""
+                  tau: float = 0.5, min_size: int = 5, match: str = "best") -> Dict[Tuple, dict]:
+    """For every ground-truth node (>= min_size items) decide whether it survived.
+
+    match="best"  : Jaccard between the node and its single best-overlapping cluster (default).
+    match="union" : Jaccard between the node and the UNION of all clusters whose plurality label
+                    is that node. Large nodes that fragment into several pure clusters are then
+                    not penalised; use as a robustness check.
+    """
     out = {}
+    if match == "union":
+        item_node = {}
+        for node, members in node_sets.items():
+            for i in members:
+                item_node[i] = node
+        owned: Dict[Tuple, Set[int]] = defaultdict(set)
+        for cid, cs in clusters.items():
+            votes = defaultdict(int)
+            for i in cs:
+                n = item_node.get(i)
+                if n is not None:
+                    votes[n] += 1
+            if votes:
+                owned[max(votes, key=votes.get)] |= cs
     for node, members in node_sets.items():
         if len(members) < min_size:
             continue
-        cid, j, pur, cov = best_match(members, clusters)
-        out[node] = {"size": len(members), "jaccard": j, "purity": pur,
-                     "coverage": cov, "survived": j >= tau, "cluster": cid}
+        if match == "union":
+            u = owned.get(node, set())
+            inter = len(members & u)
+            j = inter / max(len(members | u), 1)
+            out[node] = {"size": len(members), "jaccard": j, "purity": inter / max(len(u), 1),
+                         "coverage": inter / len(members), "survived": j >= tau, "cluster": -1}
+        else:
+            cid, j, pur, cov = best_match(members, clusters)
+            out[node] = {"size": len(members), "jaccard": j, "purity": pur,
+                         "coverage": cov, "survived": j >= tau, "cluster": cid}
     return out
 
 
