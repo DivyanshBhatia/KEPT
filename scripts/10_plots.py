@@ -1,15 +1,24 @@
 #!/usr/bin/env python3
-"""Figures: student survival rate (over teacher-resolved nodes) as a function of
-(a) log node size and (b) teacher-space separation, binned into deciles, one line per student.
+"""Figure: student survival (over teacher-resolved nodes) vs (a) node size and (b) teacher-space
+separation, binned into quantiles, one line per student, PCA control and the seed-to-seed ceiling
+as references. Two panels side by side, paper-ready.
 
-    python scripts/10_plots.py --run runs/inat2021_leiden --students mobileclip_s1 mobileclip_b openclip_vitl14_datacomp_pca512 --level 6
-Writes report/fig_<dataset>_L<level>_{size,separation}.pdf and .png
+    python scripts/10_plots.py --run runs/inat2021_leiden --students mobileclip2_s0 mobileclip2_s2 mobileclip2_b openclip_vitl14_dfn2b_pca512 --level 6
+Writes report/fig_<dataset>_L<level>.pdf/.png
 """
-import argparse, json, os, sys
+import argparse, json, os, re, sys
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from audit import metrics, models
+
+
+def short(name):
+    n = name
+    n = re.sub(r"^openclip_.*_pca(\d+)$", r"PCA-\1 (control)", n)
+    n = n.replace("mobileclip2_", "MobileCLIP2-").replace("mobileclip_", "MobileCLIP-")
+    n = n.replace("tinyclip_vit63m32", "TinyCLIP-61M/32").replace("tinyclip_vit39m16", "TinyCLIP-39M/16")
+    return n.upper() if len(n) <= 3 else n.replace("-s0", "-S0").replace("-s1", "-S1").replace("-s2", "-S2").replace("-b", "-B")
 
 
 def main():
@@ -20,9 +29,11 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="report")
     ap.add_argument("--bins", type=int, default=8)
+    ap.add_argument("--title", default=None)
     args = ap.parse_args()
     import matplotlib; matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.ticker import ScalarFormatter, LogLocator
 
     corpus = json.load(open(os.path.join(args.run, "corpus.json")))
     ds = corpus["name"]
@@ -36,10 +47,17 @@ def main():
         node_sets.setdefault(tuple(corpus["items"][i]["path"][: lvl + 1]), set()).add(pos)
     geo = metrics.node_geometry(T, node_sets)
 
+    ceil = None
+    cp = os.path.join(args.run, f"ceiling_{t_name}.json")
+    if os.path.exists(cp):
+        c = json.load(open(cp)).get("levels", {}).get(str(lvl), {})
+        ceil = c.get("all")
+
     os.makedirs(args.out, exist_ok=True)
-    for feat, label, fname in (("size", "node size (items, log scale)", "size"),
-                               ("separation", "teacher-space separation", "separation")):
-        plt.figure(figsize=(4.2, 3.2))
+    fig, axes = plt.subplots(1, 2, figsize=(7.2, 2.9), sharey=True)
+    panels = (("size", "node size (items)", axes[0]), ("separation", "teacher-space separation", axes[1]))
+    colors = {"control": "#444444"}
+    for feat, label, ax in panels:
         for s in args.students:
             surv = json.load(open(os.path.join(args.run, f"survival_{s}.json")))["seeds"][str(args.seed)]
             tn = surv["teacher"]["levels"][str(lvl)]["nodes"]; sn = surv["student"]["levels"][str(lvl)]["nodes"]
@@ -53,21 +71,31 @@ def main():
                     continue
                 xs.append(x); ys.append(int(sn[key]["survived"]))
             xs, ys = np.array(xs), np.array(ys)
-            edges = np.quantile(xs, np.linspace(0, 1, args.bins + 1))
+            edges = np.unique(np.quantile(xs, np.linspace(0, 1, args.bins + 1)))
             cx, cy = [], []
             for a, b in zip(edges[:-1], edges[1:]):
                 mask = (xs >= a) & (xs <= b)
                 if mask.sum() >= 10:
                     cx.append(xs[mask].mean()); cy.append(ys[mask].mean())
-            plt.plot(np.exp(cx) if feat == "size" else cx, cy, marker="o", label=s.replace("openclip_vitl14_datacomp_", ""))
+            is_ctrl = "_pca" in s
+            ax.plot(np.exp(cx) if feat == "size" else cx, cy, marker="o", ms=3.5,
+                    color="#444444" if is_ctrl else None, ls="--" if is_ctrl else "-", label=short(s))
+        if ceil:
+            ax.axhline(ceil, color="#999999", lw=0.8, ls=":", label="teacher vs itself (ceiling)")
         if feat == "size":
-            plt.xscale("log")
-        plt.xlabel(label); plt.ylabel("kept | teacher resolved"); plt.ylim(0, 1)
-        plt.title(f"{ds}, level {lvl}"); plt.legend(fontsize=7); plt.tight_layout()
-        for ext in ("pdf", "png"):
-            plt.savefig(os.path.join(args.out, f"fig_{ds}_L{lvl}_{fname}.{ext}"), dpi=150)
-        plt.close()
-        print(f"wrote fig_{ds}_L{lvl}_{fname}.pdf/.png")
+            ax.set_xscale("log")
+            ax.xaxis.set_major_locator(LogLocator(base=10, subs=(1, 2, 3, 5)))
+            ax.xaxis.set_major_formatter(ScalarFormatter()); ax.xaxis.set_minor_formatter(plt.NullFormatter())
+        ax.set_xlabel(label); ax.set_ylim(0, 1); ax.grid(alpha=0.25)
+    axes[0].set_ylabel("kept | teacher resolved")
+    fig.suptitle(args.title or f"{ds}, level {lvl} ({corpus['level_names'][lvl]})", fontsize=10)
+    handles, labels = axes[1].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=min(len(labels), 5), fontsize=7, frameon=False,
+               bbox_to_anchor=(0.5, -0.04))
+    fig.tight_layout(rect=(0, 0.06, 1, 0.96))
+    for ext in ("pdf", "png"):
+        fig.savefig(os.path.join(args.out, f"fig_{ds}_L{lvl}.{ext}"), dpi=200, bbox_inches="tight")
+    print(f"wrote {args.out}/fig_{ds}_L{lvl}.pdf/.png")
 
 
 if __name__ == "__main__":
