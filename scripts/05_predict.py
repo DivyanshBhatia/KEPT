@@ -72,6 +72,8 @@ def main():
             y.append(int(sn[key]["survived"]))
             names.append(key)
         X, y = np.array(X), np.array(y)
+        if len(y) < 30:
+            print(f"{s_name}: only {len(y)} teacher-resolved nodes at level {lvl}; too few for a predictor (need >= 30)"); continue
         if len(set(y)) < 2:
             print(f"{s_name}: all nodes {'survived' if y.all() else 'lost'}; nothing to predict"); continue
         feat_names = ["log_size", "teacher_tightness", "teacher_separation"] + (["log_extra"] if extra else [])

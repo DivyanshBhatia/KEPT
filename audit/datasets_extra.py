@@ -34,7 +34,17 @@ def load_fgvc_aircraft(root: str, split: str = "test", max_items: Optional[int] 
                 out[img] = name.strip()
         return out
 
-    man, fam, var = read("manufacturer"), read("family"), read("variant")
+    if split == "all":
+        man, fam, var = {}, {}, {}
+        for sp in ("trainval", "test"):
+            m_, f_, v_ = (dict(l) for l in [[]] * 3)
+            for level, store in (("manufacturer", man), ("family", fam), ("variant", var)):
+                with open(os.path.join(d, f"images_{level}_{sp}.txt")) as f:
+                    for line in f:
+                        img, name = line.rstrip("\n").split(" ", 1)
+                        store[img] = name.strip()
+    else:
+        man, fam, var = read("manufacturer"), read("family"), read("variant")
     items = []
     for img in sorted(var):
         items.append({"id": img, "image": os.path.join(d, "images", f"{img}.jpg"), "text": var[img],
