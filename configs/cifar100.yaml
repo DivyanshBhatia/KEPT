@@ -1,0 +1,5 @@
+dataset:
+  loader: cifar100
+  args:
+    root: /data/cifar100
+    split: test

@@ -1,0 +1,4 @@
+dataset:
+  loader: stanford_cars
+  args:
+    root: /data/stanford_cars

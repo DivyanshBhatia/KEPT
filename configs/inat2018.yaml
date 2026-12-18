@@ -1,0 +1,5 @@
+dataset:
+  loader: inat2018
+  args:
+    root: /data/inat2018         # needs train_val2018.tar.gz (120 GB) + val2018.json
+    split: val                   # 24,426 images, 8,142 species

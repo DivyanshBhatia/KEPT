@@ -1,0 +1,5 @@
+dataset:
+  loader: fgvc_aircraft
+  args:
+    root: /data/fgvc-aircraft-2013b
+    split: test      # 3,333 images; use 'trainval' or run both splits for 10k

@@ -1,0 +1,5 @@
+dataset:
+  loader: places365
+  args:
+    root: /data/places365
+    hierarchy_csv: /data/places365/scene_hierarchy_places365.csv   # optional; flat if missing

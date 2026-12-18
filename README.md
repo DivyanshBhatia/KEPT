@@ -120,6 +120,13 @@ Set roots in `configs/*.yaml`.
 | iNaturalist 2021 | kingdom → … → species | no | `val.json` (100k) or `train_mini.json`; true long tail |
 | Amazon ESCI + SQID | product category path | **yes** (ESCI labels) | enables `02_retrieval.py` |
 | Flickr30k / COCO (karpathy) | none | yes | Recall@K sanity check only |
+| iNat 2021 train_mini, birds | kingdom → … → species (Aves only) | no | ~74k images, 50/species; `get_datasets.sh inat_birds` streams only Aves folders (~3.5 GB) |
+| iNat 2018 val | kingdom → … → species | no | 24k images, 8,142 species — but the only archive is 120 GB (train+val); `get_datasets.sh inat2018` |
+| FGVC-Aircraft | manufacturer → family → variant (official) | no | 10k images; `bash scripts/get_datasets.sh aircraft` |
+| Stanford Cars | make → model → model-year (from names) | no | 8k test images; `get_datasets.sh cars` (HF export) |
+| Places365 val | indoor/outdoor → group → category (official CSV, else flat) | no | 36.5k scene images; `get_datasets.sh places` |
+| CIFAR-100 test | superclass → class (official) | no | 10k 32-px images; `get_datasets.sh cifar100` |
+| ImageNetV2 | WordNet ancestors (depth 3/5/8) → class | no | 10k images, 1,000 classes; `get_datasets.sh imagenetv2` (needs nltk wordnet) |
 
 ### 4. Models
 

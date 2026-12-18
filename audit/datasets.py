@@ -84,23 +84,46 @@ def load_sop(root: str, split: str = "test", max_items: Optional[int] = None) ->
 # iNaturalist 2021 (torchvision-style folder with the official json)
 # ---------------------------------------------------------------------------
 def load_inat2021(root: str, split: str = "val", max_items: Optional[int] = None,
-                  ranks: Sequence[str] = ("kingdom", "phylum", "class", "order", "family", "genus", "name")) -> Corpus:
+                  ranks: Sequence[str] = ("kingdom", "phylum", "class", "order", "family", "genus", "name"),
+                  filter_substring: Optional[str] = None, require_file: bool = False,
+                  name: Optional[str] = None) -> Corpus:
+    """filter_substring: keep only images whose file_name contains it (e.g. "_Aves_" for birds in train_mini).
+    require_file: skip images not present on disk (use with a partial tar extraction)."""
     with open(os.path.join(root, f"{split}.json")) as f:
         ann = json.load(f)
     cats = {c["id"]: c for c in ann["categories"]}
     img_cat = {a["image_id"]: a["category_id"] for a in ann["annotations"]}
     items = []
     for im in ann["images"]:
+        if filter_substring and filter_substring not in im["file_name"]:
+            continue
+        p = os.path.join(root, im["file_name"])
+        if require_file and not os.path.exists(p):
+            continue
         c = cats[img_cat[im["id"]]]
-        items.append({
-            "id": im["id"],
-            "image": os.path.join(root, im["file_name"]),
-            "text": None,
-            "path": ("iNat",) + tuple(str(c[r]) for r in ranks),
-        })
+        items.append({"id": im["id"], "image": p, "text": c.get("common_name") or c["name"],
+                      "path": ("iNat",) + tuple(str(c[r]) for r in ranks)})
     if max_items:
         items = items[:max_items]
-    return Corpus("inat2021", items, ["root"] + list(ranks))
+    return Corpus(name or f"inat2021_{split}" if split != "val" else "inat2021", items, ["root"] + list(ranks))
+
+
+def load_inat2018(root: str, split: str = "val", max_items: Optional[int] = None,
+                  ranks: Sequence[str] = ("kingdom", "phylum", "class", "order", "family", "genus", "name")) -> Corpus:
+    """iNaturalist 2018: root/{train,val}2018.json + root/train_val2018/<supercategory>/<cat id>/*.jpg
+    (the 120 GB train_val2018.tar.gz holds both splits; val = 24,426 images, 8,142 species)."""
+    with open(os.path.join(root, f"{split}2018.json")) as f:
+        ann = json.load(f)
+    cats = {c["id"]: c for c in ann["categories"]}
+    img_cat = {a["image_id"]: a["category_id"] for a in ann["annotations"]}
+    items = []
+    for im in ann["images"]:
+        c = cats[img_cat[im["id"]]]
+        items.append({"id": im["id"], "image": os.path.join(root, im["file_name"]), "text": c["name"],
+                      "path": ("iNat18",) + tuple(str(c[r]) for r in ranks)})
+    if max_items:
+        items = items[:max_items]
+    return Corpus(f"inat2018_{split}", items, ["root"] + list(ranks))
 
 
 # ---------------------------------------------------------------------------
@@ -175,6 +198,14 @@ def load_karpathy(root: str, json_name: str = "dataset_flickr30k.json", split: s
 LOADERS = {
     "sop": load_sop,
     "inat2021": load_inat2021,
+    "inat2018": load_inat2018,
     "esci_sqid": load_esci_sqid,
     "karpathy": load_karpathy,
 }
+
+
+try:  # five more taxonomy datasets (aircraft, cars, places, cifar100, imagenetv2)
+    from .datasets_extra import EXTRA_LOADERS
+    LOADERS.update(EXTRA_LOADERS)
+except ImportError:
+    pass

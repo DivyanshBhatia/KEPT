@@ -1,0 +1,6 @@
+dataset:
+  loader: imagenetv2
+  args:
+    root: /data/imagenetv2
+    class_index_json: /data/imagenetv2/imagenet_class_index.json
+    depths: [3, 5, 8]

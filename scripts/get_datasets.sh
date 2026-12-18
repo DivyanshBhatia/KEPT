@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Download and lay out the five extra taxonomy datasets under /data (Colab: run with `!bash scripts/get_datasets.sh <name>`).
+# Usage: bash scripts/get_datasets.sh {aircraft|cars|places|cifar100|imagenetv2|all}
+set -e
+D=${DATA_ROOT:-/data}; mkdir -p "$D"
+
+aircraft() {
+  cd "$D"
+  [ -d fgvc-aircraft-2013b ] || { wget -c https://www.robots.ox.ac.uk/~vgg/data/fgvc-aircraft/archives/fgvc-aircraft-2013b.tar.gz && tar xzf fgvc-aircraft-2013b.tar.gz; }
+  ls fgvc-aircraft-2013b/data | head -3
+}
+
+cars() {   # HF tanganke/stanford_cars → folder + labels.csv (test split, 8,041 images)
+  python3 - <<'PY'
+import os, csv
+from datasets import load_dataset
+root = os.path.join(os.environ.get("DATA_ROOT", "/data"), "stanford_cars"); os.makedirs(root, exist_ok=True)
+ds = load_dataset("tanganke/stanford_cars", split="test")
+names = ds.features["label"].names
+with open(os.path.join(root, "labels.csv"), "w", newline="") as f:
+    w = csv.writer(f); w.writerow(["image", "label"])
+    for i, ex in enumerate(ds):
+        fn = f"{i:05d}.jpg"; ex["image"].convert("RGB").save(os.path.join(root, fn), quality=92)
+        w.writerow([fn, names[ex["label"]]])
+print("cars:", len(ds), "images →", root)
+PY
+}
+
+places() {
+  cd "$D"; mkdir -p places365 && cd places365
+  [ -d val_256 ] || { wget -c http://data.csail.mit.edu/places/places365/val_256.tar && tar xf val_256.tar; }
+  [ -f places365_val.txt ] || { wget -c http://data.csail.mit.edu/places/places365/filelist_places365-standard.tar && tar xf filelist_places365-standard.tar; }
+  echo "optional: put the official scene hierarchy CSV at $D/places365/scene_hierarchy_places365.csv (from places2.csail.mit.edu/download.html)"
+  ls | head
+}
+
+cifar100() {   # torchvision → PNGs + labels.csv (coarse, fine)
+  python3 - <<'PY'
+import os, csv, torchvision
+root = os.path.join(os.environ.get("DATA_ROOT", "/data"), "cifar100")
+for split, train in (("test", False),):
+    ds = torchvision.datasets.CIFAR100(root=root, train=train, download=True)
+    coarse = _coarse_names = ["aquatic_mammals","fish","flowers","food_containers","fruit_and_vegetables","household_electrical_devices",
+        "household_furniture","insects","large_carnivores","large_man-made_outdoor_things","large_natural_outdoor_scenes",
+        "large_omnivores_and_herbivores","medium_mammals","non-insect_invertebrates","people","reptiles","small_mammals","trees","vehicles_1","vehicles_2"]
+    import pickle
+    meta = pickle.load(open(os.path.join(root, "cifar-100-python", split), "rb"), encoding="latin1")
+    coarse_labels = meta["coarse_labels"]
+    out = os.path.join(root, split); os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, "labels.csv"), "w", newline="") as f:
+        w = csv.writer(f); w.writerow(["image", "coarse", "fine"])
+        for i, (img, y) in enumerate(ds):
+            fn = f"{i:05d}.png"; img.save(os.path.join(out, fn))
+            w.writerow([fn, coarse[coarse_labels[i]], ds.classes[y]])
+    print("cifar100:", len(ds), "→", out)
+PY
+}
+
+imagenetv2() {
+  cd "$D"; mkdir -p imagenetv2 && cd imagenetv2
+  [ -d imagenetv2-matched-frequency-format-val ] || { wget -c https://huggingface.co/datasets/vaishaal/ImageNetV2/resolve/main/imagenetv2-matched-frequency.tar.gz && tar xzf imagenetv2-matched-frequency.tar.gz; }
+  [ -f imagenet_class_index.json ] || wget -c https://storage.googleapis.com/download.tensorflow.org/data/imagenet_class_index.json
+  python3 -c "import nltk; nltk.download('wordnet', quiet=True); nltk.download('omw-1.4', quiet=True)"
+  ls | head
+}
+
+inat_birds() {   # iNat 2021 train_mini, birds only, streamed so only Aves folders touch disk (~3.5 GB)
+  cd "$D"; mkdir -p inat2021 && cd inat2021
+  [ -f train_mini.json ] || { wget -q -O - https://ml-inat-competition-datasets.s3.amazonaws.com/2021/train_mini.json.tar.gz | tar xz; }
+  [ -d train_mini ] || { wget -O - https://ml-inat-competition-datasets.s3.amazonaws.com/2021/train_mini.tar.gz | tar xz --wildcards 'train_mini/*_Aves_*'; }
+  ls train_mini | wc -l
+}
+
+inat2018() {   # WARNING: 120 GB archive holding train+val; only run on a machine with the disk for it
+  cd "$D"; mkdir -p inat2018 && cd inat2018
+  [ -f val2018.json ] || { wget -q -O - https://ml-inat-competition-datasets.s3.amazonaws.com/2018/val2018.json.tar.gz | tar xz; }
+  [ -d train_val2018 ] || { wget -O - https://ml-inat-competition-datasets.s3.amazonaws.com/2018/train_val2018.tar.gz | tar xz; }
+}
+
+case "${1:-all}" in
+  inat_birds) inat_birds;; inat2018) inat2018;;
+  aircraft) aircraft;; cars) cars;; places) places;; cifar100) cifar100;; imagenetv2) imagenetv2;;
+  all) aircraft; cars; places; cifar100; imagenetv2;;
+  *) echo "unknown: $1";;
+esac

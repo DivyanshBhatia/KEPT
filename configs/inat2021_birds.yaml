@@ -1,0 +1,8 @@
+dataset:
+  loader: inat2021
+  args:
+    root: /data/inat2021
+    split: train_mini            # 50 images per species
+    filter_substring: "_Aves_"   # birds only: ~1,480 species, ~74k images
+    require_file: true           # tolerate a partial extraction
+    name: inat2021_birds
