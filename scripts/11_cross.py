@@ -66,26 +66,33 @@ def main():
     with open(os.path.join(args.out, "cross_summary.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys())); w.writeheader(); w.writerows(rows)
 
-    fig, ax = plt.subplots(figsize=(4.6, 3.4))
-    for s in args.students:
-        pts = [(r["mean_separation"], r["kept_norm"] if r["kept_norm"] is not None else r["kept_all"], r["dataset"]) for r in rows if r["student"] == s]
-        if not pts:
-            continue
-        pts.sort()
-        is_ctrl = "_pca" in s
-        ax.plot([p[0] for p in pts], [p[1] for p in pts], marker="o", ms=4, ls="--" if is_ctrl else "-",
-                color="#444444" if is_ctrl else None, label=s.replace("openclip_vitl14_dfn2b_", "").replace("mobileclip2_", "MobileCLIP2-"))
-        if s == args.students[0]:
-            for x, y, name in pts:
-                ax.annotate(name.replace("_leiden", ""), (x, y), fontsize=6, xytext=(3, -8), textcoords="offset points")
-    ax.set_xlabel("mean teacher-space separation of resolved concepts"); ax.set_ylabel("kept | teacher resolved (÷ ceiling)")
-    ax.set_ylim(0, 1.05); ax.grid(alpha=0.25); ax.legend(fontsize=7, frameon=False)
-    fig.tight_layout()
+    fig, axes = plt.subplots(1, 2, figsize=(7.4, 3.2), sharey=True)
+    panels = (("teacher_resolution", "fraction of taxonomy the teacher resolves", axes[0]),
+              ("mean_separation", "mean teacher-space separation (corpus-relative)", axes[1]))
+    for xkey, xlabel, ax in panels:
+        for s in args.students:
+            pts = [(r[xkey], r["kept_norm"] if r["kept_norm"] is not None else r["kept_all"], r["dataset"]) for r in rows if r["student"] == s]
+            if not pts:
+                continue
+            pts.sort()
+            is_ctrl = "_pca" in s
+            ax.plot([p[0] for p in pts], [p[1] for p in pts], marker="o", ms=4, ls="--" if is_ctrl else "-",
+                    color="#444444" if is_ctrl else None,
+                    label=s.replace("openclip_vitl14_dfn2b_", "").replace("mobileclip2_", "MobileCLIP2-").replace("pca512", "PCA-512 (control)"))
+            if s == args.students[0]:
+                for x, y, name in pts:
+                    ax.annotate(name.replace("_leiden", "").replace("inat2021", "iNat").replace("stanford_", "").replace("fgvc_", ""),
+                                (x, y), fontsize=6, xytext=(3, -8), textcoords="offset points")
+        ax.set_xlabel(xlabel); ax.set_ylim(0, 1.08); ax.grid(alpha=0.25)
+    axes[0].set_ylabel("kept | teacher resolved (÷ ceiling)")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=len(labels), fontsize=7, frameon=False, bbox_to_anchor=(0.5, -0.03))
+    fig.tight_layout(rect=(0, 0.06, 1, 1))
     for ext in ("pdf", "png"):
-        fig.savefig(os.path.join(args.out, f"fig_cross.{ext}"), dpi=200)
+        fig.savefig(os.path.join(args.out, f"fig_cross.{ext}"), dpi=200, bbox_inches="tight")
     print(f"wrote {args.out}/fig_cross.pdf and cross_summary.csv")
     for r in sorted(rows, key=lambda r: (r["student"], r["mean_separation"])):
-        print(f"{r['student']:34s} {r['dataset']:16s} L{r['level']} n={r['n_resolved']:5d} sep={r['mean_separation']:.3f} kept={r['kept_all']:.3f}" + (f" norm={r['kept_norm']:.3f}" if r['kept_norm'] else ""))
+        print(f"{r['student']:34s} {r['dataset']:16s} L{r['level']} n={r['n_resolved']:5d} teacher_res={r['teacher_resolution']:.3f} sep={r['mean_separation']:.3f} kept={r['kept_all']:.3f}" + (f" norm={r['kept_norm']:.3f}" if r['kept_norm'] else ""))
 
 
 if __name__ == "__main__":
