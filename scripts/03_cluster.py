@@ -59,11 +59,13 @@ def main():
                   f"(ratio {n_leaf/targets[-1]:.2f}); coarse levels agglomerated to {targets[:-1]}")
             if n_leaf < 0.7 * targets[-1]:
                 print("  WARNING: graph cannot be split finely enough; try a smaller --k (5–8 for ~5-item classes)")
-            json.dump({"leaf_resolution": leaf_res, "targets": targets},
+            json.dump({"leaf_resolution": leaf_res, "targets": targets, "k": args.k, "coarse": args.coarse},
                       open(os.path.join(args.run, "resolutions.json"), "w"))
             matched = (leaf_res, targets[:-1], all_res)
         for s in args.seeds:
             out = os.path.join(d, f"induced_seed{s}.npz")
+            mp = os.path.join(d, "meta.json"); meta = json.load(open(mp)) if os.path.exists(mp) else {}
+            meta.update({"k": args.k, "coarse": args.coarse}); json.dump(meta, open(mp, "w"))
             if os.path.exists(out):
                 continue
             t0 = time.time()
