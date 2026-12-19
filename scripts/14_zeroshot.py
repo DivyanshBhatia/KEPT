@@ -28,10 +28,10 @@ def l2n(x):
 
 def per_node_zeroshot(run, model, corpus, lvl, subset):
     """accuracy per leaf node, using the item's own class-name text as the class prototype."""
-    I = l2n(np.load(os.path.join(run, model, "items.npy")).astype(np.float32))
-    tp = os.path.join(run, model, "item_texts.npy")
-    if not os.path.exists(tp):
+    ip, tp = os.path.join(run, model, "items.npy"), os.path.join(run, model, "item_texts.npy")
+    if not os.path.exists(ip) or not os.path.exists(tp):
         return None
+    I = l2n(np.load(ip).astype(np.float32))
     Tx = l2n(np.load(tp).astype(np.float32))
     paths = [tuple(corpus["items"][i]["path"][: lvl + 1]) for i in range(len(corpus["items"]))]
     # one prototype per node (items of a node share the same class name → same text vector)
@@ -85,10 +85,14 @@ def main():
             if m not in cache:
                 cache[m] = per_node_zeroshot(args.run, m, corpus, lvl, subset)
                 if cache[m] is None:
-                    print(f"{m}: no item_texts.npy in this run (dataset has no class names?) — skipping")
+                    print(f"{m}: items.npy or item_texts.npy missing in this run — skipping "
+                          f"(run 01_embed --texts_only if the model exists but has no text embeddings)")
         if cache[t_name] is None or cache[s_name] is None:
             continue
-        surv = json.load(open(os.path.join(args.run, f"survival_{s_name}.json")))["seeds"][str(args.seed)]
+        sp = os.path.join(args.run, f"survival_{s_name}.json")
+        if not os.path.exists(sp):
+            print(f"{s_name}: no survival file in this run — skipping"); continue
+        surv = json.load(open(sp))["seeds"][str(args.seed)]
         tn = surv["teacher"]["levels"][str(lvl)]["nodes"]
         sn = surv["student"]["levels"][str(lvl)]["nodes"]
         rows = []

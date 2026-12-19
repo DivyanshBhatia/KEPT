@@ -20,6 +20,8 @@ def main():
     ap.add_argument("--out", default="runs")
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--device", default=None)
+    ap.add_argument("--texts_only", action="store_true",
+                    help="only (re)write item_texts.npy / queries.npy for models whose items.npy already exists")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(open(args.config))
@@ -39,6 +41,17 @@ def main():
     for name in args.models:
         spec = models.REGISTRY[name]
         out = os.path.join(args.out, corpus.name, name)
+        if args.texts_only:
+            if not os.path.exists(os.path.join(out, "items.npy")):
+                print(f"  {name}: no items.npy, skip"); continue
+            if not all(it["text"] for it in corpus.items):
+                print(f"  {name}: corpus has no item texts, skip"); continue
+            t0 = time.time()
+            enc = models.load_encoder(spec, device=args.device, batch_size=args.batch)
+            np.save(os.path.join(out, "item_texts.npy"), enc.encode_texts([it["text"] for it in corpus.items]))
+            if corpus.queries:
+                np.save(os.path.join(out, "queries.npy"), enc.encode_texts([q["text"] for q in corpus.queries]))
+            print(f"  {name}: item_texts.npy written in {time.time()-t0:.0f}s"); continue
         if os.path.exists(os.path.join(out, "items.npy")):
             print(f"  {name}: exists, skip"); continue
         os.makedirs(out, exist_ok=True)
