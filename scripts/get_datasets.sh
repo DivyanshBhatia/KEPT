@@ -58,8 +58,11 @@ PY
 
 imagenetv2() {
   cd "$D"; mkdir -p imagenetv2 && cd imagenetv2
-  [ -d imagenetv2-matched-frequency-format-val ] || { wget -c https://huggingface.co/datasets/vaishaal/ImageNetV2/resolve/main/imagenetv2-matched-frequency.tar.gz && tar xzf imagenetv2-matched-frequency.tar.gz; }
-  [ -f imagenet_class_index.json ] || wget -c https://storage.googleapis.com/download.tensorflow.org/data/imagenet_class_index.json
+  A=imagenetv2-matched-frequency.tar.gz
+  # a crashed earlier attempt can leave a non-gzip file that `wget -c` then treats as complete
+  [ -f "$A" ] && ! gzip -t "$A" 2>/dev/null && { echo "removing corrupt $A"; rm -f "$A"; }
+  [ -d imagenetv2-matched-frequency-format-val ] || { wget -q "https://huggingface.co/datasets/vaishaal/ImageNetV2/resolve/main/$A" && gzip -t "$A" && tar xzf "$A"; } || echo "ImageNetV2 archive failed; see README (huggingface_hub fallback)"
+  [ -f imagenet_class_index.json ] || wget -q https://storage.googleapis.com/download.tensorflow.org/data/imagenet_class_index.json
   python3 -c "import nltk; nltk.download('wordnet', quiet=True); nltk.download('omw-1.4', quiet=True)"
   ls | head
 }
