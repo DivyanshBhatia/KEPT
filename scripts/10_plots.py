@@ -73,10 +73,16 @@ def main():
             xs, ys = np.array(xs), np.array(ys)
             edges = np.unique(np.quantile(xs, np.linspace(0, 1, args.bins + 1)))
             cx, cy = [], []
-            for a, b in zip(edges[:-1], edges[1:]):
-                mask = (xs >= a) & (xs <= b)
-                if mask.sum() >= 10:
-                    cx.append(xs[mask].mean()); cy.append(ys[mask].mean())
+            if len(edges) < 2:                      # constant feature (e.g. 10 items per class): one point
+                if len(xs):
+                    cx, cy = [float(xs.mean())], [float(ys.mean())]
+            else:
+                for a, b in zip(edges[:-1], edges[1:]):
+                    mask = (xs >= a) & (xs <= b)
+                    if mask.sum() >= 10:
+                        cx.append(xs[mask].mean()); cy.append(ys[mask].mean())
+            if not cx:
+                continue
             is_ctrl = "_pca" in s
             ax.plot(np.exp(cx) if feat == "size" else cx, cy, marker="o", ms=3.5,
                     color="#444444" if is_ctrl else None, ls="--" if is_ctrl else "-", label=short(s))

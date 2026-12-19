@@ -94,6 +94,21 @@ REGISTRY: dict[str, ModelSpec] = {
         model_name="MobileCLIP-B", pretrained="datacompdr",
         teacher="openclip_vitl14_datacomp",
     ),
+    # --- capacity controls: student-sized models trained FROM SCRATCH on the teacher's data.
+    # Not distilled. Scored exactly like students (teacher-relative kept) to separate
+    # "distillation loses structure" from "a model this small cannot hold it".
+    "scratch_vitb32_datacomp": ModelSpec(
+        name="scratch_vitb32_datacomp", role="student", backend="open_clip",
+        model_name="ViT-B-32", pretrained="datacomp_xl_s13b_b90k",
+        teacher="openclip_vitl14_datacomp",
+        notes="ViT-B/32 trained on the same DataComp-XL 13B-sample run as the ViT-L/14 teacher; no distillation.",
+    ),
+    "scratch_vitb16_dfn2b": ModelSpec(
+        name="scratch_vitb16_dfn2b", role="student", backend="open_clip",
+        model_name="ViT-B-16-quickgelu", pretrained="dfn2b",
+        teacher="openclip_vitl14_dfn2b",
+        notes="DFN-2B ViT-B/16 trained from scratch on the same data as the DFN ViT-L/14 teacher; no distillation.",
+    ),
     # MobileCLIP2 (TMLR'25): same recipe, DFN-2B teachers; a second size sweep
     "mobileclip2_s0": ModelSpec(
         name="mobileclip2_s0", role="student", backend="open_clip",

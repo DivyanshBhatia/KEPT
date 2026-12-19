@@ -59,9 +59,10 @@ PY
 imagenetv2() {
   cd "$D"; mkdir -p imagenetv2 && cd imagenetv2
   A=imagenetv2-matched-frequency.tar.gz
-  # a crashed earlier attempt can leave a non-gzip file that `wget -c` then treats as complete
-  [ -f "$A" ] && ! gzip -t "$A" 2>/dev/null && { echo "removing corrupt $A"; rm -f "$A"; }
-  [ -d imagenetv2-matched-frequency-format-val ] || { wget -q "https://huggingface.co/datasets/vaishaal/ImageNetV2/resolve/main/$A" && gzip -t "$A" && tar xzf "$A"; } || echo "ImageNetV2 archive failed; see README (huggingface_hub fallback)"
+  # NOTE: despite the name this HF file is an uncompressed tar (~1.26 GB); `tar xf` sniffs the format.
+  # A crashed earlier attempt can leave a short/HTML file that `wget -c` then treats as complete.
+  [ -f "$A" ] && [ "$(stat -c %s "$A")" -lt 1000000000 ] && { echo "removing truncated $A"; rm -f "$A"; }
+  [ -d imagenetv2-matched-frequency-format-val ] || { wget -q "https://huggingface.co/datasets/vaishaal/ImageNetV2/resolve/main/$A" && tar xf "$A"; } || echo "ImageNetV2 archive failed; see README (huggingface_hub fallback)"
   [ -f imagenet_class_index.json ] || wget -q https://storage.googleapis.com/download.tensorflow.org/data/imagenet_class_index.json
   python3 -c "import nltk; nltk.download('wordnet', quiet=True); nltk.download('omw-1.4', quiet=True)"
   ls | head
