@@ -212,3 +212,15 @@ TinyCLIP, CLIP-KD, MobileCLIP, DIME-FM (the audited students).
 | `13_recover.py` | Is lost structure *forgotten* or *rearranged*? Ridge map student→teacher (2-fold cross-fit) written as pseudo-student `<student>_lin`; audit it like any student. kept(_lin) ≈ PCA ⇒ recoverable post hoc; ≈ student ⇒ not encoded. | items.npy of student + teacher |
 | `14_zeroshot.py` | Does loss cost anything downstream? Per-concept zero-shot accuracy from the model's own text tower (`item_texts.npy`), lost vs kept concepts, plus AUC of "accuracy drop predicts loss". | item_texts.npy (datasets with class names) |
 | `15_transfer.py` | Does the margin predictor transfer? Fit on one (dataset, student), score others; features z-scored within corpus. Prints a source×target AUC matrix and pooled leave-one-out AUC. | survival_*.json across runs |
+
+### Extended model matrix (Dec 2026)
+
+| registry name | what | teacher | needs |
+|---|---|---|---|
+| `mobileclip2_s3`, `mobileclip2_s4`, `mobileclip2_l14` | MobileCLIP2 upper ladder; L-14 is the teacher's own architecture trained with the recipe | `openclip_vitl14_dfn2b` | `pip install -U open_clip_torch` (≥ 3.2) |
+| `mobileclip_b_lt` | MobileCLIP-B trained 36B samples | `openclip_vitl14_datacomp` | — |
+| `clipkd_vitb16`, `clipkd_vitt16` | CLIP-KD students (CC3M+12M) | `openclip_vitl14_laion400m` | `bash scripts/get_datasets.sh clipkd` |
+| `scratch_vitb16_cc12m`, `scratch_vitt16_cc12m` | CLIP-KD's no-KD baselines: same data + architecture as the students | `openclip_vitl14_laion400m` | same |
+| dataset `grocery` | 5k product images, group → coarse → fine | — | `bash scripts/get_datasets.sh grocery` |
+
+`scripts/run_family.py` runs the whole per-dataset pipeline for one family in one command (see its docstring).

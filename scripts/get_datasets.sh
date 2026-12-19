@@ -81,9 +81,26 @@ inat2018() {   # WARNING: 120 GB archive holding train+val; only run on a machin
   [ -d train_val2018 ] || { wget -O - https://ml-inat-competition-datasets.s3.amazonaws.com/2018/train_val2018.tar.gz | tar xz; }
 }
 
+clipkd() {   # CLIP-KD (CVPR'24) checkpoints: LAION-400M ViT-L/14 teacher; students + no-KD baselines on CC3M+12M
+  mkdir -p checkpoints/clipkd && cd checkpoints/clipkd
+  B=https://github.com/winycg/CLIP-KD/releases/download/CLIP-KDv0.1
+  for f in ViT-L-14_laion400m_kd_ViT-B-16_cc3m_12m_ep32.pt ViT_B_16_cc3m_12m_ep32.pt \
+           ViT-L-14_laion400m_kd_ViT-T-16_cc3m_12m_ep32.pt ViT_T_16_cc3m_12m_ep32.pt; do
+    [ -f "$f" ] || wget -q "$B/$f" || echo "could not fetch $f — check file names at github.com/winycg/CLIP-KD/releases"
+  done
+  ls -la
+}
+
+grocery() {   # Grocery Store dataset (WACV'19): 5k product images, 3-level hierarchy in the folder path
+  cd "$D"
+  [ -d GroceryStoreDataset ] || git clone -q --depth 1 https://github.com/marcusklasson/GroceryStoreDataset.git
+  ls GroceryStoreDataset/dataset | head
+}
+
 case "${1:-all}" in
   inat_birds) inat_birds;; inat2018) inat2018;;
   aircraft) aircraft;; cars) cars;; places) places;; cifar100) cifar100;; imagenetv2) imagenetv2;;
+  clipkd) clipkd;; grocery) grocery;;
   all) aircraft; cars; places; cifar100; imagenetv2;;
   *) echo "unknown: $1";;
 esac

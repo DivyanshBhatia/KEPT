@@ -17,6 +17,7 @@ LAION-400M and DFN checkpoints were trained with QuickGELU: load them with the
 from __future__ import annotations
 
 import dataclasses
+import os
 from typing import Callable, List, Optional
 
 import numpy as np
@@ -136,20 +137,58 @@ REGISTRY: dict[str, ModelSpec] = {
         name="mobileclip2_b", role="student", backend="open_clip",
         model_name="MobileCLIP2-B", pretrained="dfndr2b", teacher="openclip_vitl14_dfn2b",
     ),
+    # --- MobileCLIP2 upper ladder, incl. the teacher's own architecture (ViT-L/14) trained with the recipe
+    "mobileclip2_s3": ModelSpec(
+        name="mobileclip2_s3", role="student", backend="open_clip",
+        model_name="MobileCLIP2-S3", pretrained="dfndr2b", teacher="openclip_vitl14_dfn2b",
+        notes="125M image params; needs open_clip >= 3.2",
+    ),
+    "mobileclip2_s4": ModelSpec(
+        name="mobileclip2_s4", role="student", backend="open_clip",
+        model_name="MobileCLIP2-S4", pretrained="dfndr2b", teacher="openclip_vitl14_dfn2b",
+        notes="322M image params; needs open_clip >= 3.2",
+    ),
+    "mobileclip2_l14": ModelSpec(
+        name="mobileclip2_l14", role="student", backend="open_clip",
+        model_name="MobileCLIP2-L-14", pretrained="dfndr2b", teacher="openclip_vitl14_dfn2b",
+        notes="ViT-L/14 = the teacher's architecture, trained with the MobileCLIP2 recipe on DFNDR-2B: "
+              "zero capacity gap, so any loss vs the DFN ViT-L/14 teacher is the recipe's.",
+    ),
+    "mobileclip_b_lt": ModelSpec(
+        name="mobileclip_b_lt", role="student", backend="open_clip",
+        model_name="MobileCLIP-B", pretrained="datacompdr_lt", teacher="openclip_vitl14_datacomp",
+        notes="MobileCLIP-B long-trained (36B seen samples vs 13B): does more training close the v1 recipe's gap?",
+    ),
+    # --- CLIP-KD (CVPR'24): feature + interactive-contrastive distillation on CC3M+12M from the LAION-400M ViT-L/14.
+    # Students AND their no-KD baselines are released, trained on the same data with the same architecture:
+    # the tightest capacity control available.  bash scripts/get_datasets.sh clipkd  downloads the four files.
     "clipkd_vitb16": ModelSpec(
         name="clipkd_vitb16", role="student", backend="open_clip",
         model_name="ViT-B-16",
-        pretrained="checkpoints/clipkd_vitb16_from_vitl14.pt",   # download from github.com/winycg/CLIP-KD
+        pretrained="checkpoints/clipkd/ViT-L-14_laion400m_kd_ViT-B-16_cc3m_12m_ep32.pt",
         teacher="openclip_vitl14_laion400m",
-        notes="CLIP-KD (CVPR'24) student; local checkpoint in open_clip format.",
+        notes="CLIP-KD ViT-B/16 student (57.5% IN zero-shot).",
     ),
-    "dimefm_vitb32": ModelSpec(
-        name="dimefm_vitb32", role="student", backend="open_clip",
-        model_name="ViT-B-32",
-        pretrained="checkpoints/dimefm_distill_vitb32.pt",      # from cs-people.bu.edu/sunxm/DIME-FM
+    "clipkd_vitt16": ModelSpec(
+        name="clipkd_vitt16", role="student", backend="open_clip",
+        model_name="ViT-T-16",        # custom config shipped in configs/openclip/ViT-T-16.json
+        pretrained="checkpoints/clipkd/ViT-L-14_laion400m_kd_ViT-T-16_cc3m_12m_ep32.pt",
         teacher="openclip_vitl14_laion400m",
-        notes="DIME-FM (ICCV'23) Distill-ViT-B/32. Teacher was CLIP ViT-L/14 (OpenAI).",
+        notes="CLIP-KD ViT-T/16 student (40.9% IN zero-shot).",
     ),
+    "scratch_vitb16_cc12m": ModelSpec(
+        name="scratch_vitb16_cc12m", role="student", backend="open_clip",
+        model_name="ViT-B-16", pretrained="checkpoints/clipkd/ViT_B_16_cc3m_12m_ep32.pt",
+        teacher="openclip_vitl14_laion400m",
+        notes="CLIP-KD's no-KD baseline: same architecture, same CC3M+12M data, no teacher (37.0% IN).",
+    ),
+    "scratch_vitt16_cc12m": ModelSpec(
+        name="scratch_vitt16_cc12m", role="student", backend="open_clip",
+        model_name="ViT-T-16", pretrained="checkpoints/clipkd/ViT_T_16_cc3m_12m_ep32.pt",
+        teacher="openclip_vitl14_laion400m",
+        notes="CLIP-KD's no-KD ViT-T/16 baseline (30.6% IN).",
+    ),
+    # DIME-FM (ICCV'23) has no public checkpoint as of Dec 2026; not registered.
 }
 
 
@@ -184,8 +223,29 @@ def load_encoder(spec: ModelSpec, device: Optional[str] = None, batch_size: int 
         import open_clip
         from PIL import Image
 
-        model, _, preprocess = open_clip.create_model_and_transforms(
-            spec.model_name, pretrained=spec.pretrained)
+        cfg_dir = os.path.join(os.path.dirname(__file__), "..", "configs", "openclip")
+        if os.path.isdir(cfg_dir):
+            try:
+                open_clip.add_model_config(cfg_dir)      # e.g. ViT-T-16 (CLIP-KD)
+            except Exception:
+                pass
+        if spec.pretrained and os.path.exists(spec.pretrained):
+            model, _, preprocess = open_clip.create_model_and_transforms(spec.model_name, pretrained=None)
+            sd = torch.load(spec.pretrained, map_location="cpu")
+            sd = sd.get("state_dict", sd)
+            sd = {(k[7:] if k.startswith("module.") else k): v for k, v in sd.items()}
+            missing, unexpected = model.load_state_dict(sd, strict=False)
+            missing = [k for k in missing if not k.startswith("logit_scale")]
+            if unexpected or missing:
+                print(f"  [{spec.name}] loaded {spec.pretrained}: {len(unexpected)} unexpected, {len(missing)} missing keys"
+                      + (f" (missing: {missing[:5]}...)" if missing else ""))
+            if missing:
+                raise RuntimeError(f"{spec.name}: checkpoint does not match architecture {spec.model_name}")
+        else:
+            if spec.pretrained and spec.pretrained.endswith(".pt"):
+                raise FileNotFoundError(f"{spec.name}: checkpoint {spec.pretrained} not found; see scripts/get_datasets.sh")
+            model, _, preprocess = open_clip.create_model_and_transforms(
+                spec.model_name, pretrained=spec.pretrained)
         tokenizer = open_clip.get_tokenizer(spec.model_name)
         model = model.to(device).eval()
 

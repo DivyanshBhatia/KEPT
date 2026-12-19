@@ -1,0 +1,5 @@
+dataset:
+  loader: grocery
+  args:
+    root: /data/GroceryStoreDataset
+    splits: [train, val, test]     # 5,125 images, 81 fine / 43 coarse / 3 groups

@@ -174,10 +174,38 @@ def load_imagenetv2(root: str, class_index_json: str, depths: Sequence[int] = (3
     return Corpus("imagenetv2", items, ["root"] + [f"wn_depth{d}" for d in depths] + ["class"])
 
 
+# ---------------------------------------------------------------------------
+# Grocery Store dataset (Klasson et al., WACV'19): natural product images with a
+# 3-level hierarchy encoded in the folder path, e.g. Fruit/Apple/Golden-Delicious.
+# 5,125 images, 81 fine classes, 43 coarse, 3 top groups.  git clone of the repo.
+# ---------------------------------------------------------------------------
+def load_grocery(root: str, splits: Sequence[str] = ("train", "val", "test"), max_items: Optional[int] = None) -> Corpus:
+    d = os.path.join(root, "dataset")
+    items = []
+    for sp in splits:
+        with open(os.path.join(d, f"{sp}.txt")) as f:
+            for line in f:
+                rel = line.split(",")[0].strip()
+                if not rel:
+                    continue
+                parts = rel.split("/")              # split/top/coarse/fine/file.jpg
+                comps = parts[1:-1]
+                if len(comps) < 2:
+                    continue
+                while len(comps) < 3:               # pad rare shallow paths so every leaf has depth 3
+                    comps = comps + [comps[-1]]
+                items.append({"id": rel, "image": os.path.join(d, rel), "text": comps[-1].replace("-", " "),
+                              "path": ("Grocery",) + tuple(comps[:3])})
+    if max_items:
+        items = items[:max_items]
+    return Corpus("grocery", items, ["root", "group", "coarse", "fine"])
+
+
 EXTRA_LOADERS = {
     "fgvc_aircraft": load_fgvc_aircraft,
     "stanford_cars": load_stanford_cars,
     "places365": load_places365,
     "cifar100": load_cifar100,
     "imagenetv2": load_imagenetv2,
+    "grocery": load_grocery,
 }
