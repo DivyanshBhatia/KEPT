@@ -72,6 +72,12 @@ REGISTRY: dict[str, ModelSpec] = {
         teacher="openclip_vitb32_laion400m",
         notes="TinyCLIP (ICCV'23). HF transformers CLIPModel format.",
     ),
+    "tinyclip_vit40m32": ModelSpec(
+        name="tinyclip_vit40m32", role="student", backend="hf",
+        model_name="wkcn/TinyCLIP-ViT-40M-32-Text-19M-LAION400M",
+        teacher="openclip_vitb32_laion400m",
+        notes="Smaller LAION-400M TinyCLIP; same teacher as the 61M model → a two-rung ladder.",
+    ),
     "tinyclip_vit39m16": ModelSpec(
         name="tinyclip_vit39m16", role="student", backend="hf",
         model_name="wkcn/TinyCLIP-ViT-39M-16-Text-19M-YFCC15M",
