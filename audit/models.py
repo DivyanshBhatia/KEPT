@@ -109,6 +109,12 @@ REGISTRY: dict[str, ModelSpec] = {
         teacher="openclip_vitl14_datacomp",
         notes="ViT-B/32 trained on the same DataComp-XL 13B-sample run as the ViT-L/14 teacher; no distillation.",
     ),
+    "scratch_vitb16_datacomp": ModelSpec(
+        name="scratch_vitb16_datacomp", role="student", backend="open_clip",
+        model_name="ViT-B-16", pretrained="datacomp_xl_s13b_b90k",
+        teacher="openclip_vitl14_datacomp",
+        notes="ViT-B/16 from the same DataComp-XL run as the ViT-L/14 teacher; architecture-matched control for MobileCLIP-B.",
+    ),
     "scratch_vitb16_dfn2b": ModelSpec(
         name="scratch_vitb16_dfn2b", role="student", backend="open_clip",
         model_name="ViT-B-16-quickgelu", pretrained="dfn2b",
