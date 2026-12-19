@@ -204,3 +204,11 @@ Udandarao et al., *No "Zero-Shot" Without Exponential Data* (concept frequency p
 Stanton et al., *Does Knowledge Distillation Really Work?* (student–teacher fidelity) ·
 Alper & Averbuch-Elor, *Emergent Visual-Semantic Hierarchies in Image-Text Representations* (VLM spaces carry hierarchy) ·
 TinyCLIP, CLIP-KD, MobileCLIP, DIME-FM (the audited students).
+
+### Follow-up controls (scripts 13–15)
+
+| script | question | needs |
+|---|---|---|
+| `13_recover.py` | Is lost structure *forgotten* or *rearranged*? Ridge map student→teacher (2-fold cross-fit) written as pseudo-student `<student>_lin`; audit it like any student. kept(_lin) ≈ PCA ⇒ recoverable post hoc; ≈ student ⇒ not encoded. | items.npy of student + teacher |
+| `14_zeroshot.py` | Does loss cost anything downstream? Per-concept zero-shot accuracy from the model's own text tower (`item_texts.npy`), lost vs kept concepts, plus AUC of "accuracy drop predicts loss". | item_texts.npy (datasets with class names) |
+| `15_transfer.py` | Does the margin predictor transfer? Fit on one (dataset, student), score others; features z-scored within corpus. Prints a source×target AUC matrix and pooled leave-one-out AUC. | survival_*.json across runs |
