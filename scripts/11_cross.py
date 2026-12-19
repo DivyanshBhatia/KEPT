@@ -5,7 +5,7 @@ at the chosen level, y = teacher-relative kept (all buckets, normalised by ceili
 
     python scripts/11_cross.py --runs runs/sop:2 runs/inat2021_leiden:6 runs/stanford_cars:3 runs/fgvc_aircraft:3 \
         runs/places365:1 runs/imagenetv2:4 --students mobileclip2_s0 mobileclip2_s2 mobileclip2_b openclip_vitl14_dfn2b_pca512
-Each --runs entry is <run_dir>:<GT level>. Writes report/fig_cross.pdf/.png and report/cross_summary.csv
+Each --runs entry is <run_dir>:<GT level>. Writes report/fig_cross.pdf/.png, report/cross_summary.csv and report/cross_rho.csv (Spearman ρ per student)
 """
 import argparse, csv, json, os, sys
 import numpy as np
@@ -20,6 +20,8 @@ def main():
     ap.add_argument("--students", nargs="+", required=True)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="report")
+    ap.add_argument("--flag", nargs="*", default=["places365"],
+                    help="datasets drawn hollow and excluded from ρ (flat/unreliable hierarchies)")
     args = ap.parse_args()
     import matplotlib; matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -66,7 +68,18 @@ def main():
     with open(os.path.join(args.out, "cross_summary.csv"), "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys())); w.writeheader(); w.writerows(rows)
 
-    fig, axes = plt.subplots(1, 2, figsize=(7.4, 3.2), sharey=True)
+    def spearman(x, y):
+        from scipy.stats import spearmanr
+        return float(spearmanr(x, y).correlation) if len(x) >= 4 else float("nan")
+
+    def short(s):
+        return s.replace("openclip_vitl14_dfn2b_", "").replace("mobileclip2_", "MobileCLIP2-").replace("pca512", "PCA-512 (control)")
+
+    def dsname(n):
+        return n.replace("_leiden", "").replace("inat2021", "iNat").replace("stanford_", "").replace("fgvc_", "")
+
+    flagged = set(args.flag)
+    fig, axes = plt.subplots(1, 2, figsize=(7.4, 3.3), sharey=True)
     panels = (("teacher_resolution", "fraction of taxonomy the teacher resolves", axes[0]),
               ("mean_separation", "mean teacher-space separation (corpus-relative)", axes[1]))
     for xkey, xlabel, ax in panels:
@@ -74,20 +87,39 @@ def main():
             pts = [(r[xkey], r["kept_norm"] if r["kept_norm"] is not None else r["kept_all"], r["dataset"]) for r in rows if r["student"] == s]
             if not pts:
                 continue
-            pts.sort()
             is_ctrl = "_pca" in s
-            ax.plot([p[0] for p in pts], [p[1] for p in pts], marker="o", ms=4, ls="--" if is_ctrl else "-",
-                    color="#444444" if is_ctrl else None,
-                    label=s.replace("openclip_vitl14_dfn2b_", "").replace("mobileclip2_", "MobileCLIP2-").replace("pca512", "PCA-512 (control)"))
+            col = "#444444" if is_ctrl else None
+            good = [p for p in pts if p[2] not in flagged]; bad = [p for p in pts if p[2] in flagged]
+            rho = spearman([p[0] for p in good], [p[1] for p in good])
+            line, = ax.plot([p[0] for p in good], [p[1] for p in good], "o", ms=5, color=col, alpha=0.9,
+                            label=f"{short(s)}  ρ={rho:+.2f}" if xkey == "teacher_resolution" else short(s))
+            if bad:
+                ax.plot([p[0] for p in bad], [p[1] for p in bad], "o", ms=5, mfc="none", color=line.get_color())
+            if is_ctrl and len(good) >= 2:
+                ax.axhline(np.mean([p[1] for p in good]), color="#444444", lw=0.8, ls="--")
             if s == args.students[0]:
                 for x, y, name in pts:
-                    ax.annotate(name.replace("_leiden", "").replace("inat2021", "iNat").replace("stanford_", "").replace("fgvc_", ""),
-                                (x, y), fontsize=6, xytext=(3, -8), textcoords="offset points")
+                    ax.annotate(dsname(name) + ("*" if name in flagged else ""), (x, y), fontsize=6,
+                                xytext=(3, -8), textcoords="offset points")
         ax.set_xlabel(xlabel); ax.set_ylim(0, 1.08); ax.grid(alpha=0.25)
     axes[0].set_ylabel("kept | teacher resolved (÷ ceiling)")
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=len(labels), fontsize=7, frameon=False, bbox_to_anchor=(0.5, -0.03))
-    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    note = ("  (* flagged: flat labels, excluded from ρ)" if flagged else "")
+    fig.legend(handles, labels, loc="lower center", ncol=len(labels), fontsize=7, frameon=False, bbox_to_anchor=(0.5, -0.03),
+               title=("Spearman ρ over datasets, left panel" + note), title_fontsize=7)
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
+    # ρ for both axes, to stdout and csv
+    rho_rows = []
+    for s in args.students:
+        good = [r for r in rows if r["student"] == s and r["dataset"] not in flagged]
+        ys = [r["kept_norm"] if r["kept_norm"] is not None else r["kept_all"] for r in good]
+        rho_rows.append({"student": s, "n_datasets": len(good),
+                         "rho_teacher_resolution": spearman([r["teacher_resolution"] for r in good], ys),
+                         "rho_mean_separation": spearman([r["mean_separation"] for r in good], ys)})
+    with open(os.path.join(args.out, "cross_rho.csv"), "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(rho_rows[0].keys())); w.writeheader(); w.writerows(rho_rows)
+    for r in rho_rows:
+        print(f"{r['student']:34s} n={r['n_datasets']}  rho(teacher_resolution)={r['rho_teacher_resolution']:+.2f}  rho(mean_separation)={r['rho_mean_separation']:+.2f}")
     for ext in ("pdf", "png"):
         fig.savefig(os.path.join(args.out, f"fig_cross.{ext}"), dpi=200, bbox_inches="tight")
     print(f"wrote {args.out}/fig_cross.pdf and cross_summary.csv")
