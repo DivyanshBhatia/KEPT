@@ -46,7 +46,7 @@ REGISTRY: dict[str, ModelSpec] = {
     # --- teachers ---------------------------------------------------------
     "openclip_vitl14_laion400m": ModelSpec(
         name="openclip_vitl14_laion400m", role="teacher", backend="open_clip",
-        model_name="ViT-L-14-quickgelu", pretrained="laion400m_e32",
+        model_name="ViT-L-14", pretrained="laion400m_e32",   # open_clip>=3 sets QuickGELU from the pretrained cfg
         notes="Teacher used by CLIP-KD (ViT-L/14, LAION-400M).",
     ),
     "openclip_vitb32_laion400m": ModelSpec(
