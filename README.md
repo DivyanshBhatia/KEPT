@@ -232,3 +232,33 @@ plus optional re-clustering at other `k` and with a **k-means inducer** (`03_clu
 count, no kNN graph, no Leiden) to show the audit is not an artefact of the clustering algorithm. Prints one table of
 teacher-relative kept ÷ ceiling per student per setting and writes `report/ablation_<dataset>.csv`.
 `04_survival.py` and `07_controls.py` accept `--suffix` so sweep outputs never overwrite the main files.
+
+## Definitions (exact, for reproducibility)
+- **Graph.** Cosine k-NN on ℓ2-normalised embeddings; each item linked to its k nearest neighbours; edges symmetrised by
+  union (duplicate pairs keep the larger weight); weight = cosine similarity (floored at 1e-6).
+- **Clustering.** Leiden, RB-configuration objective (modularity with resolution parameter), igraph/leidenalg, weighted.
+  `--match_gt`: resolutions found by bisection in log space on [0.01, 300] on the teacher's graph (seed 0) so that the
+  cluster count matches each GT level's node count; the same resolutions are reused for every student and seed.
+- **Resolved / survival.** Concept c (≥ `--min_size`=5 items) is resolved by a model at level d if the best-overlapping
+  cluster of that model's level-d partition has Jaccard ≥ τ with c (`match=best`); `match=union` uses the union of all
+  clusters whose plurality label is c. kept(S|T) = Σ r_T r_S / Σ r_T per seed, then averaged over seeds.
+- **Buckets.** Item-count quantiles within a level: tail ≤ q0.2, torso ≤ q0.6, head above (ties fall to the lower bucket).
+- **Ceiling.** For ordered seed pairs i≠j: |resolved_i ∩ resolved_j| / |resolved_i|, averaged. kept/ceiling can exceed 1.
+- **Bootstrap.** Resampling unit = concept (1,000 draws); seeds are averaged, not resampled.
+- **Predictor.** Logistic regression, StandardScaler fitted inside each of 5 stratified folds, label = student survived
+  (so a positive separation coefficient means "kept"); features: log size, tightness (mean cosine to the ℓ2-normalised
+  centroid), separation (tightness − mean cosine of 2,000 random corpus items to that centroid). Transfer (15_transfer):
+  label = lost, features standardised within each corpus, pooled model fit on all other pairs / corpora / families.
+- **Retrieval (02_retrieval --mode image).** Every item whose leaf has ≥2 items is a query (≤20,000 sampled, seed 0);
+  gallery = all items minus the query; relevant = same leaf. Recall@K per concept = fraction of its queries with a relevant
+  item in the top K; overall = mean over concepts (concept-weighted). 17_export adds mAP@R (R = #relevant) per concept.
+- **Zero-shot (14_zeroshot).** Each item scored against the plain class names of its level (no prompt template) with the
+  model's own text tower; per-concept accuracy on the seed-0 audited subset.
+- **Linear recovery (13_recover).** Ridge S→T with bias, 2-fold cross-fit; λ ∈ {0.1,1,10,100,1000} chosen by held-out R²
+  on an inner split of the training half (nested); mapped vectors ℓ2-normalised and audited like any model.
+
+## Second-review scripts
+`17_export.py` per-concept export · `18_consequence.py` retrieval consequences · `19_reverse.py` reverse retention and
+coverage · `20_probe.py` supervised recoverability · `21_neighbors.py` real neighbours for named concepts ·
+`15_transfer.py --group corpus|family --features_csv` · `KEPT_TEACHER=<name>` audits against another teacher.
+See COMMANDS_REVIEW2.md for the run order and STATUS.md for what already exists.

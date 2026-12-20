@@ -26,6 +26,8 @@ def main():
     ap.add_argument("--concepts", nargs="*", default=[], help="concept names (last path element) to inspect")
     ap.add_argument("--from_consequence", default=None, help="consequence_<ds>.csv: take the --top largest LOST concepts for this student")
     ap.add_argument("--top", type=int, default=6)
+    ap.add_argument("--sort", choices=["n_items", "t_r1", "gap"], default="t_r1",
+                    help="which LOST concepts to take from the consequence file: largest, highest teacher R@1 (clean for the teacher), or largest teacher-student R@1 gap")
     ap.add_argument("--k", type=int, default=5); ap.add_argument("--queries", type=int, default=3)
     ap.add_argument("--config", default=None, help="dataset yaml; if given, image file paths are added via the loader (corpus.json holds ids only)")
     ap.add_argument("--seed", type=int, default=0); ap.add_argument("--out", default="report")
@@ -48,7 +50,10 @@ def main():
     names = args.concepts
     if args.from_consequence:
         rows = [r for r in csv.DictReader(open(args.from_consequence)) if r["student"] == args.student and r["lost"] == "1"]
-        rows.sort(key=lambda r: -int(r["n_items"])); names += [r["concept_name"] for r in rows[: args.top]]
+        key = {"n_items": lambda r: -int(r["n_items"]), "t_r1": lambda r: -float(r["t_r1"]), "gap": lambda r: float(r["d_r1"])}[args.sort]
+        rows.sort(key=key); names += [r["concept_name"] for r in rows[: args.top]]
+        for r in rows[: args.top]:
+            print(f"picked {r['concept_name']}: n={r['n_items']} teacher R@1={float(r['t_r1']):.2f} student R@1={float(r['s_r1']):.2f} student Jaccard={float(r['student_jacc']):.2f}")
     by_name = defaultdict(list)
     for i, p in enumerate(leaf): by_name[p[-1]].append(i)
     E = {m: l2n(np.load(os.path.join(args.run, m, "items.npy")).astype(np.float32)[subset]) for m in (t_name, args.student)}

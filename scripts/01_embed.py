@@ -16,12 +16,14 @@ from audit import datasets, models
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
-    ap.add_argument("--models", nargs="+", required=True, help="registry names")
+    ap.add_argument("--models", nargs="*", default=[], help="registry names (not needed with --corpus_only)")
     ap.add_argument("--out", default="runs")
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--device", default=None)
     ap.add_argument("--texts_only", action="store_true",
                     help="only (re)write item_texts.npy / queries.npy for models whose items.npy already exists")
+    ap.add_argument("--corpus_only", action="store_true",
+                    help="only (re)write corpus.json from the dataset labels (no model is loaded); checks item count against existing items.npy")
     args = ap.parse_args()
 
     cfg = yaml.safe_load(open(args.config))
@@ -32,11 +34,22 @@ def main():
     os.makedirs(os.path.join(args.out, corpus.name), exist_ok=True)
     # corpus index shared by all models
     idx_path = os.path.join(args.out, corpus.name, "corpus.json")
+    if args.corpus_only and os.path.exists(idx_path):
+        os.remove(idx_path)
     if not os.path.exists(idx_path):
         json.dump({"name": corpus.name, "level_names": corpus.level_names,
                    "items": [{"id": it["id"], "path": list(it["path"])} for it in corpus.items],
                    "queries": [{"id": q["id"], "relevant": sorted(q["relevant"])} for q in (corpus.queries or [])]},
                   open(idx_path, "w"))
+
+    if args.corpus_only:
+        import glob
+        import numpy as np
+        for f in sorted(glob.glob(os.path.join(args.out, corpus.name, "*", "items.npy"))):
+            n = np.load(f, mmap_mode="r").shape[0]
+            print(f"  {os.path.basename(os.path.dirname(f)):32s} items.npy rows={n}  corpus items={len(corpus.items)}  {'OK' if n == len(corpus.items) else 'MISMATCH: dataset layout differs from the one that was embedded'}")
+        print(f"wrote {idx_path}")
+        return
 
     for name in args.models:
         spec = models.REGISTRY[name]

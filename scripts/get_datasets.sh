@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Download and lay out the five extra taxonomy datasets under /data (Colab: run with `!bash scripts/get_datasets.sh <name>`).
-# Usage: bash scripts/get_datasets.sh {aircraft|cars|places|cifar100|imagenetv2|all}
+# Usage: bash scripts/get_datasets.sh {sop|cars|aircraft|inat_birds|inat_val|imagenetv2|cifar100|places|grocery|clipkd|all}
 set -e
 D=${DATA_ROOT:-/data}; mkdir -p "$D"
 
@@ -68,6 +68,19 @@ imagenetv2() {
   ls | head
 }
 
+sop() {   # Stanford Online Products (official zip, 2.9 GB; http mirror of the ftp)
+  cd "$D"
+  [ -d Stanford_Online_Products ] || { wget -c -q --show-progress http://ftp.cs.stanford.edu/cs/cvgl/Stanford_Online_Products.zip && unzip -q Stanford_Online_Products.zip && rm -f Stanford_Online_Products.zip; }
+  ls Stanford_Online_Products | head -3
+}
+
+inat_val() {   # iNat 2021 validation set (100,000 images, 8.4 GB) + val.json
+  cd "$D"; mkdir -p inat2021 && cd inat2021
+  [ -f val.json ] || { wget -q -O - https://ml-inat-competition-datasets.s3.amazonaws.com/2021/val.json.tar.gz | tar xz; }
+  [ -d val ] || { wget -O - https://ml-inat-competition-datasets.s3.amazonaws.com/2021/val.tar.gz | tar xz; }
+  ls val | wc -l
+}
+
 inat_birds() {   # iNat 2021 train_mini, birds only, streamed so only Aves folders touch disk (~3.5 GB)
   cd "$D"; mkdir -p inat2021 && cd inat2021
   [ -f train_mini.json ] || { wget -q -O - https://ml-inat-competition-datasets.s3.amazonaws.com/2021/train_mini.json.tar.gz | tar xz; }
@@ -98,9 +111,9 @@ grocery() {   # Grocery Store dataset (WACV'19): 5k product images, 3-level hier
 }
 
 case "${1:-all}" in
-  inat_birds) inat_birds;; inat2018) inat2018;;
+  sop) sop;; inat_val) inat_val;; inat_birds) inat_birds;; inat2018) inat2018;;
   aircraft) aircraft;; cars) cars;; places) places;; cifar100) cifar100;; imagenetv2) imagenetv2;;
   clipkd) clipkd;; grocery) grocery;;
-  all) aircraft; cars; places; cifar100; imagenetv2;;
+  all) sop; cars; aircraft; inat_birds; imagenetv2; cifar100; places; grocery; clipkd;;
   *) echo "unknown: $1";;
 esac
