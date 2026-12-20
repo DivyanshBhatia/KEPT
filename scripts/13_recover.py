@@ -63,20 +63,22 @@ def main():
         perm = rng.permutation(n)
         folds = [perm[: n // 2], perm[n // 2:]]
 
-        # choose lambda on held-out MSE (fold 0 → fold 1)
-        best = None
-        for lam in args.lams:
-            W = ridge_fit(S[folds[0]], T[folds[0]], lam)
-            P = ridge_apply(S[folds[1]], W)
-            score = r2(T[folds[1]], P)
-            if best is None or score > best[1]:
-                best = (lam, score)
-        lam = best[0]
+        # nested: lambda is chosen INSIDE the training half (inner split), never on the half being evaluated
+        def pick_lambda(idx):
+            h = len(idx) // 2
+            best = None
+            for lam in args.lams:
+                W = ridge_fit(S[idx[:h]], T[idx[:h]], lam)
+                score = r2(T[idx[h:]], ridge_apply(S[idx[h:]], W))
+                if best is None or score > best[1]:
+                    best = (lam, score)
+            return best[0]
 
-        # 2-fold cross-fit: each half mapped by a W trained on the other half
+        # 2-fold cross-fit: each half mapped by a W trained (and lambda-selected) on the other half
         M = np.zeros_like(T)
-        r2_train, r2_test = [], []
+        r2_train, r2_test, lams_used = [], [], []
         for a, b in ((0, 1), (1, 0)):
+            lam = pick_lambda(folds[a]); lams_used.append(lam)
             W = ridge_fit(S[folds[a]], T[folds[a]], lam)
             M[folds[b]] = ridge_apply(S[folds[b]], W)
             r2_train.append(r2(T[folds[a]], ridge_apply(S[folds[a]], W)))
@@ -99,7 +101,7 @@ def main():
                    "source": s_name, "lam": lam, "r2_train": r2_train, "r2_test": r2_test,
                    "mean_cos_to_teacher_after": cos_after, "n_items": int(n), "dim": int(M.shape[1])},
                   open(os.path.join(out, "meta.json"), "w"), indent=2)
-        print(f"{s_name} → {t_name}: ridge lam={lam:g}  R² train={np.mean(r2_train):.3f} test={np.mean(r2_test):.3f}  "
+        print(f"{s_name} → {t_name}: ridge lam={lams_used}  R² train={np.mean(r2_train):.3f} test={np.mean(r2_test):.3f}  "
               f"mean cos(mapped, teacher)={cos_after:.3f}  → wrote {out}/items.npy {M.shape}")
         print(f"   next: 03_cluster / 04_survival / 08_levels on '{s_name + args.suffix}' (same k and tau as the run)")
 

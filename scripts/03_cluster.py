@@ -76,6 +76,12 @@ def main():
         for s in args.seeds:
             out = os.path.join(d, f"induced_seed{s}.npz")
             mp = os.path.join(d, "meta.json"); meta = json.load(open(mp)) if os.path.exists(mp) else {}
+            stale = os.path.exists(out) and any(meta.get(key) != val for key, val in
+                                                 (("k", args.k), ("coarse", args.coarse), ("algo", args.algo)))
+            if stale:
+                print(f"{m} seed{s}: existing clustering was made with k={meta.get('k')} algo={meta.get('algo')} "
+                      f"coarse={meta.get('coarse')}; recomputing for k={args.k}")
+                os.remove(out)
             meta.update({"k": args.k, "coarse": args.coarse, "algo": args.algo}); json.dump(meta, open(mp, "w"))
             if os.path.exists(out):
                 continue

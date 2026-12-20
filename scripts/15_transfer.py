@@ -55,6 +55,8 @@ def main():
     ap.add_argument("--geometry_only", action="store_true", help="drop log-size (size is constant on some corpora)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="report")
+    ap.add_argument("--group", choices=["pair", "corpus", "family"], default="pair", help="what the pooled leave-one-out holds out")
+    ap.add_argument("--features_csv", default=None, help="also write per-concept standardised features and labels for every pair")
     args = ap.parse_args()
 
     data, names = [], []
@@ -75,19 +77,36 @@ def main():
                 M[i, j] = cross_val_score(LogisticRegression(max_iter=1000), Xs, ys, cv=5, scoring="roc_auc").mean()
             else:
                 M[i, j] = roc_auc_score(yt, clf.decision_function(Xt))
-    # leave-one-out pooled: fit on all other pairs, test on the held-out pair
-    pooled = [float("nan")] * k
+    # leave-one-out pooled: fit on all other pairs, test on the held-out pair.
+    # --group corpus : hold out EVERY pair from the held-out pair's corpus (grouped leave-one-corpus-out)
+    # --group family : hold out every pair whose student is from the same family (mobileclip2 / mobileclip / tinyclip / clipkd)
+    def family(n):
+        s = n.split(":")[1]
+        return "mobileclip2" if s.startswith("mobileclip2") else "mobileclip" if s.startswith("mobileclip") else "tinyclip" if s.startswith("tinyclip") else "clipkd" if s.startswith("clipkd") else s
+    grp = {"pair": lambda n: n, "corpus": lambda n: n.split(":")[0], "family": family}[args.group]
+    groups = [grp(n) for n in names]
+    pooled = [float("nan")] * k; n_train = [0] * k
     if k < 2:
         print("need at least two usable pairs for transfer; only the in-corpus CV is reported")
     for j in range(k if k >= 2 else 0):
-        Xp = np.vstack([data[i][0] for i in range(k) if i != j]); yp = np.concatenate([data[i][1] for i in range(k) if i != j])
+        keep = [i for i in range(k) if groups[i] != groups[j]]
+        if not keep: continue
+        Xp = np.vstack([data[i][0] for i in keep]); yp = np.concatenate([data[i][1] for i in keep])
         clf = LogisticRegression(max_iter=1000).fit(Xp, yp)
-        pooled[j] = roc_auc_score(data[j][1], clf.decision_function(data[j][0]))
+        pooled[j] = roc_auc_score(data[j][1], clf.decision_function(data[j][0])); n_train[j] = len(keep)
+    print(f"\nheld-out unit for the pooled column: {args.group}")
+    if args.features_csv:
+        with open(args.features_csv, "w", newline="") as f:
+            wr = csv.writer(f); wr.writerow(["pair", "corpus", "student", "family"] + (["log_size"] if not args.geometry_only else []) + ["tightness_z", "separation_z", "lost"])
+            for n, (X, y) in zip(names, data):
+                for xr, yr in zip(X, y):
+                    wr.writerow([n, n.split(":")[0], n.split(":")[1], family(n)] + [f"{v:.4f}" for v in xr] + [int(yr)])
+        print("wrote", args.features_csv)
 
     short = [n.replace("inat2021_", "iNat-").replace("stanford_", "").replace("fgvc_", "").replace("mobileclip2_", "MC2-").replace("mobileclip_", "MC-").replace("tinyclip_vit", "TC-").replace("openclip_", "") for n in names]
     w = max(len(s) for s in short)
     print("\nAUC: rows = fitted on, columns = scored on  (diagonal = in-corpus 5-fold CV)")
-    print(" " * (w + 2) + " ".join(f"{s[:9]:>9s}" for s in short) + "   pooled-LOO")
+    print(" " * (w + 2) + " ".join(f"{s[:9]:>9s}" for s in short) + f"   pooled-LO-{args.group}")
     for i in range(k):
         print(f"{short[i]:{w}s}  " + " ".join(f"{M[i, j]:9.3f}" for j in range(k)) + f"   {pooled[i]:9.3f}")
     off = M[~np.eye(k, dtype=bool)]
@@ -95,7 +114,7 @@ def main():
           f"mean in-corpus CV AUC = {np.nanmean(np.diag(M)):.3f}")
     os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(args.out, "transfer_auc.csv"), "w", newline="") as f:
-        wr = csv.writer(f); wr.writerow(["fit_on \\ score_on"] + names + ["pooled_loo"])
+        wr = csv.writer(f); wr.writerow(["fit_on \\ score_on"] + names + [f"pooled_loo_{args.group}"])
         for i in range(k):
             wr.writerow([names[i]] + [f"{M[i, j]:.4f}" for j in range(k)] + [f"{pooled[i]:.4f}"])
     print(f"wrote {args.out}/transfer_auc.csv")

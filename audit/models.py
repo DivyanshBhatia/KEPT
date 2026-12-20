@@ -65,6 +65,12 @@ REGISTRY: dict[str, ModelSpec] = {
         model_name="ViT-L-14-quickgelu", pretrained="dfn2b",
         notes="DFN-2B ViT-L/14: the teacher family MobileCLIP2 was distilled from (ensemble of DFN models).",
     ),
+    # second DFN teacher used in the MobileCLIP2 ensemble (39B samples seen); verify the tag with open_clip.list_pretrained()
+    "openclip_vitl14_dfn2b_s39b": ModelSpec(
+        name="openclip_vitl14_dfn2b_s39b", role="teacher", backend="open_clip",
+        model_name="ViT-L-14-quickgelu", pretrained="dfn2b_s39b",
+        notes="DFN-2B ViT-L/14: the teacher family MobileCLIP2 was distilled from (ensemble of DFN models).",
+    ),
 
     # --- students ---------------------------------------------------------
     "tinyclip_vit63m32": ModelSpec(
@@ -316,6 +322,9 @@ def pairs(student_names: List[str]) -> List[tuple[ModelSpec, ModelSpec]]:
 
 def teacher_of(student: str, run_dir: Optional[str] = None) -> str:
     """Teacher name for a student: from the registry, else from runs/<ds>/<student>/meta.json."""
+    import os
+    if os.environ.get("KEPT_TEACHER"):          # audit against another teacher: KEPT_TEACHER=<name> python scripts/...
+        return os.environ["KEPT_TEACHER"]
     if student in REGISTRY and REGISTRY[student].teacher:
         return REGISTRY[student].teacher
     if run_dir:
