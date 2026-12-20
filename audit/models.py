@@ -231,7 +231,10 @@ def load_encoder(spec: ModelSpec, device: Optional[str] = None, batch_size: int 
                 pass
         if spec.pretrained and os.path.exists(spec.pretrained):
             model, _, preprocess = open_clip.create_model_and_transforms(spec.model_name, pretrained=None)
-            sd = torch.load(spec.pretrained, map_location="cpu")
+            try:
+                sd = torch.load(spec.pretrained, map_location="cpu")
+            except Exception:   # full training checkpoints (CLIP-KD) carry numpy scalars; torch>=2.6 refuses them in safe mode
+                sd = torch.load(spec.pretrained, map_location="cpu", weights_only=False)
             sd = sd.get("state_dict", sd)
             sd = {(k[7:] if k.startswith("module.") else k): v for k, v in sd.items()}
             missing, unexpected = model.load_state_dict(sd, strict=False)
