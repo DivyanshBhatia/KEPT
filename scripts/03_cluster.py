@@ -26,6 +26,9 @@ def main():
     ap.add_argument("--coarse", choices=["agglomerate", "leiden"], default="agglomerate",
                     help="with --match_gt: build coarse levels by agglomerating leaf clusters (exact nesting) "
                          "or by direct Leiden at a resolution matched to each GT level (cleaner coarse clusters)")
+    ap.add_argument("--algo", choices=["leiden", "kmeans"], default="leiden",
+                    help="ablation: 'kmeans' uses spherical k-means with K = GT leaf count instead of a kNN graph + Leiden "
+                         "(requires --match_gt; coarse levels by agglomeration)")
     ap.add_argument("--match_gt", action="store_true",
                     help="pick resolutions on the FIRST model (the teacher) so cluster counts match the "
                          "ground-truth node counts per level; reuse them for all other models")
@@ -46,30 +49,40 @@ def main():
             idx = sub if sub is not None else range(len(corpus["items"]))
             paths = [tuple(corpus["items"][i]["path"]) for i in idx]
             targets = [len({p[: l + 1] for p in paths}) for l in range(1, len(corpus["level_names"]))]
-            g = hierarchy.knn_graph(E, k=args.k, seed=args.seeds[0])
-            if args.coarse == "leiden":
+            if args.algo == "kmeans":
+                matched = (None, targets[:-1], None, targets[-1])
+                print(f"k-means inducer: K={targets[-1]} leaves, coarse levels agglomerated to {targets[:-1]}")
+                json.dump({"algo": "kmeans", "targets": targets, "k": args.k, "coarse": "agglomerate"},
+                          open(os.path.join(args.run, "resolutions.json"), "w"))
+            g = None if args.algo == "kmeans" else hierarchy.knn_graph(E, k=args.k, seed=args.seeds[0])
+            if args.algo == "kmeans":
+                pass
+            elif args.coarse == "leiden":
                 all_res = hierarchy.auto_resolutions(g, targets, seed=args.seeds[0])
                 leaf_res = all_res[-1]
                 print(f"matched resolutions {['%.3g' % r for r in all_res]} for GT node counts {targets}")
             else:
                 leaf_res = hierarchy.auto_resolutions(g, targets[-1:], seed=args.seeds[0])[0]
                 all_res = None
-            n_leaf = int(hierarchy.leiden_levels(g, [leaf_res], seed=args.seeds[0])[0].max()) + 1
-            print(f"leaf resolution {leaf_res:.3g} → {n_leaf} clusters for {targets[-1]} GT leaves "
-                  f"(ratio {n_leaf/targets[-1]:.2f}); coarse levels agglomerated to {targets[:-1]}")
-            if n_leaf < 0.7 * targets[-1]:
-                print("  WARNING: graph cannot be split finely enough; try a smaller --k (5–8 for ~5-item classes)")
-            json.dump({"leaf_resolution": leaf_res, "targets": targets, "k": args.k, "coarse": args.coarse},
-                      open(os.path.join(args.run, "resolutions.json"), "w"))
-            matched = (leaf_res, targets[:-1], all_res)
+            n_leaf = int(hierarchy.leiden_levels(g, [leaf_res], seed=args.seeds[0])[0].max()) + 1 if g is not None else targets[-1]
+            if g is not None:
+                print(f"leaf resolution {leaf_res:.3g} → {n_leaf} clusters for {targets[-1]} GT leaves "
+                      f"(ratio {n_leaf/targets[-1]:.2f}); coarse levels agglomerated to {targets[:-1]}")
+                if n_leaf < 0.7 * targets[-1]:
+                    print("  WARNING: graph cannot be split finely enough; try a smaller --k (5–8 for ~5-item classes)")
+                json.dump({"leaf_resolution": leaf_res, "targets": targets, "k": args.k, "coarse": args.coarse},
+                          open(os.path.join(args.run, "resolutions.json"), "w"))
+                matched = (leaf_res, targets[:-1], all_res)
         for s in args.seeds:
             out = os.path.join(d, f"induced_seed{s}.npz")
             mp = os.path.join(d, "meta.json"); meta = json.load(open(mp)) if os.path.exists(mp) else {}
-            meta.update({"k": args.k, "coarse": args.coarse}); json.dump(meta, open(mp, "w"))
+            meta.update({"k": args.k, "coarse": args.coarse, "algo": args.algo}); json.dump(meta, open(mp, "w"))
             if os.path.exists(out):
                 continue
             t0 = time.time()
-            if args.match_gt and matched[2] is not None:
+            if args.match_gt and args.algo == "kmeans":
+                ind = hierarchy.induce_kmeans(E, matched[3], matched[1], seed=s)
+            elif args.match_gt and matched[2] is not None:
                 ind = hierarchy.induce(E, resolutions=matched[2], k=args.k, seed=s)
             elif args.match_gt:
                 ind = hierarchy.induce_nested(E, matched[0], matched[1], k=args.k, seed=s)

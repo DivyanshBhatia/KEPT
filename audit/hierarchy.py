@@ -151,3 +151,17 @@ def induce_nested(emb: np.ndarray, leaf_resolution: float, coarse_counts: Sequen
     leaf = leiden_levels(g, [leaf_resolution], seed=seed)[0]
     parts = agglomerate_levels(emb, leaf, coarse_counts)
     return Induced(parts, [float("nan")] * len(coarse_counts) + [leaf_resolution], nest(parts))
+
+
+def induce_kmeans(emb: np.ndarray, n_leaf: int, coarse_counts: Sequence[int], seed: int = 0) -> Induced:
+    """Ablation inducer: leaf partition by spherical k-means with K = ground-truth leaf count,
+    coarser levels by agglomerating leaf centroids (same as induce_nested). No kNN graph, no Leiden."""
+    from sklearn.cluster import MiniBatchKMeans
+
+    X = emb / np.maximum(np.linalg.norm(emb, axis=1, keepdims=True), 1e-8)
+    km = MiniBatchKMeans(n_clusters=int(n_leaf), random_state=seed, batch_size=4096, n_init=3, max_iter=200)
+    leaf = km.fit_predict(X).astype(np.int64)
+    # relabel to 0..K'-1 in case of empty clusters
+    _, leaf = np.unique(leaf, return_inverse=True)
+    parts = agglomerate_levels(emb, leaf, coarse_counts)
+    return Induced(parts, [float("nan")] * (len(coarse_counts) + 1), nest(parts))

@@ -77,10 +77,11 @@ def main():
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     ap.add_argument("--tau", type=float, default=0.5)
     ap.add_argument("--min_size", type=int, default=5)
+    ap.add_argument("--suffix", default=None, help="output suffix (default: '' for best, '_union' for union)")
     ap.add_argument("--match", choices=["best", "union"], default="best",
                     help="survival criterion: best single cluster (default) or union of clusters owned by the node")
     args = ap.parse_args()
-    suffix = "" if args.match == "best" else f"_{args.match}"
+    suffix = args.suffix if args.suffix is not None else ("" if args.match == "best" else f"_{args.match}")
 
     corpus = json.load(open(os.path.join(args.run, "corpus.json")))
 

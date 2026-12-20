@@ -30,6 +30,7 @@ def main():
     ap.add_argument("--run", required=True)
     ap.add_argument("--teacher", required=True)
     ap.add_argument("--ceiling", action="store_true")
+    ap.add_argument("--suffix", default=None, help="output suffix for the ceiling file (sweeps)")
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     ap.add_argument("--tau", type=float, default=0.5)
     ap.add_argument("--min_size", type=int, default=5)
@@ -91,7 +92,7 @@ def main():
             print(f"{lvl:5d} {len(sizes):6d} " + " ".join(f"{row[b]:8.3f}" if row[b] is not None else f"{'-':>8s}" for b in ("head", "torso", "tail", "all")))
         # keep the deepest level at the top level of the json for 06_report backward compatibility
         deepest = result[max(result, key=int)]
-        sfx = "" if args.match == "best" else f"_{args.match}"
+        sfx = args.suffix if getattr(args, "suffix", None) is not None else ("" if args.match == "best" else f"_{args.match}")
         json.dump({**deepest, "levels": result}, open(os.path.join(args.run, f"ceiling_{args.teacher}{sfx}.json"), "w"), indent=2)
 
 if __name__ == "__main__":

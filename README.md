@@ -224,3 +224,11 @@ TinyCLIP, CLIP-KD, MobileCLIP, DIME-FM (the audited students).
 | dataset `grocery` | 5k product images, group → coarse → fine | — | `bash scripts/get_datasets.sh grocery` |
 
 `scripts/run_family.py` runs the whole per-dataset pipeline for one family in one command (see its docstring).
+
+### Robustness sweeps (`scripts/16_ablate.py`)
+
+One command per dataset: τ ∈ {0.3, 0.5, 0.7} × matching rule {best, union} on the existing clustering (seconds),
+plus optional re-clustering at other `k` and with a **k-means inducer** (`03_cluster.py --algo kmeans`, K = taxonomy leaf
+count, no kNN graph, no Leiden) to show the audit is not an artefact of the clustering algorithm. Prints one table of
+teacher-relative kept ÷ ceiling per student per setting and writes `report/ablation_<dataset>.csv`.
+`04_survival.py` and `07_controls.py` accept `--suffix` so sweep outputs never overwrite the main files.
