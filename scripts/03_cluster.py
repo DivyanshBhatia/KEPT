@@ -76,12 +76,18 @@ def main():
         for s in args.seeds:
             out = os.path.join(d, f"induced_seed{s}.npz")
             mp = os.path.join(d, "meta.json"); meta = json.load(open(mp)) if os.path.exists(mp) else {}
-            stale = os.path.exists(out) and any(meta.get(key) != val for key, val in
-                                                 (("k", args.k), ("coarse", args.coarse), ("algo", args.algo)))
-            if stale:
-                print(f"{m} seed{s}: existing clustering was made with k={meta.get('k')} algo={meta.get('algo')} "
-                      f"coarse={meta.get('coarse')}; recomputing for k={args.k}")
-                os.remove(out)
+            # staleness: a stored setting that DIFFERS from the requested one (a missing key is unknown, not stale);
+            # decided from the meta as it was before this run touched it, so every seed is treated the same way
+            if s == args.seeds[0]:
+                orig = dict(meta)
+                stale_model = any(key in orig and orig[key] != val for key, val in
+                                  (("k", args.k), ("coarse", args.coarse), ("algo", args.algo)))
+                if stale_model:
+                    print(f"{m}: existing clusterings were made with k={orig.get('k')} algo={orig.get('algo')} "
+                          f"coarse={orig.get('coarse')}; recomputing all seeds for k={args.k} algo={args.algo} coarse={args.coarse}")
+                    for ss in args.seeds:
+                        fp = os.path.join(d, f"induced_seed{ss}.npz")
+                        if os.path.exists(fp): os.remove(fp)
             meta.update({"k": args.k, "coarse": args.coarse, "algo": args.algo}); json.dump(meta, open(mp, "w"))
             if os.path.exists(out):
                 continue
