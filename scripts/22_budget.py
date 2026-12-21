@@ -31,6 +31,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--consequence", required=True)
     ap.add_argument("--probe", default=None)
+    ap.add_argument("--boot", type=int, default=2000, help="bootstrap resamples for probe CIs")
     ap.add_argument("--students", nargs="*", default=None)
     ap.add_argument("--budgets", nargs="+", type=float, default=[0.05, 0.10, 0.20, 0.30])
     ap.add_argument("--min_lost", type=int, default=15)
@@ -56,19 +57,35 @@ def main():
         scores = {"R1": -sr1, "dR1": -dr1, "dMAP": -dmap, "KEPT": -sj, "KEPTdeg": tj - sj}
         outcomes = {"probe": pr, "nn10": 1 - nn, "lost": lost.astype(float)}
         base = {k: np.nanmean(v) for k, v in outcomes.items()}
-        print(f"\n== {ds} :: {s}   n={n} lost={lost.sum()}   all-concept means: probe={base['probe']:.3f} nn10change={base['nn10']:.3f}")
-        print(f"   {'budget':6s} {'diag':8s} {'k':>4s} {'ovl KEPT':>9s} {'%lost':>6s} {'probe':>7s} {'nn10chg':>8s}")
+        cov_all = int(np.isfinite(pr).sum())
+        rng = np.random.default_rng(0)
+        def boot(v):
+            """mean and 95% percentile bootstrap CI over the finite entries of v (NaN if < 5 of them)."""
+            v = v[np.isfinite(v)]
+            if len(v) < 5: return float("nan"), float("nan"), float("nan")
+            m = v.mean(); bs = rng.choice(v, size=(args.boot, len(v)), replace=True).mean(1)
+            return float(m), float(np.percentile(bs, 2.5)), float(np.percentile(bs, 97.5))
+        print(f"\n== {ds} :: {s}   n={n} lost={lost.sum()}   probe coverage {cov_all}/{n} concepts   all-concept means: probe={base['probe']:.3f} nn10change={base['nn10']:.3f}")
+        if cov_all < n: print(f"   NOTE: probe covers {100*cov_all/n:.0f}% of concepts (20_probe --min_items); probe means below are over the covered part of each set and sets differ in coverage")
+        print(f"   {'budget':6s} {'diag':8s} {'k':>4s} {'ovl KEPT':>9s} {'%lost':>6s} {'probe':>7s} {'  95% CI':>16s} {'cov':>5s} {'nn10chg':>8s}")
         for b in args.budgets:
             k = max(1, int(round(b * n)))
             sets = {name: set(np.argsort(-sc, kind="stable")[:k].tolist()) for name, sc in scores.items()}
             for name in ("R1", "dR1", "dMAP", "KEPT", "KEPTdeg"):
                 S = sets[name]; idx = np.array(sorted(S))
                 ovl = len(S & sets["KEPT"]) / len(S | sets["KEPT"])
+                pm, plo, phi = boot(pr[idx]); cov = int(np.isfinite(pr[idx]).sum())
                 rec = dict(dataset=ds, student=s, budget=b, k=k, diagnostic=name, overlap_with_kept=ovl,
-                           frac_lost=float(lost[idx].mean()), probe=float(np.nanmean(pr[idx])), nn10_change=float(1 - np.nanmean(nn[idx])),
-                           base_probe=base["probe"], base_nn10_change=base["nn10"])
+                           frac_lost=float(lost[idx].mean()), probe=pm, probe_lo=plo, probe_hi=phi, probe_cov=cov,
+                           nn10_change=float(1 - np.nanmean(nn[idx])), base_probe=base["probe"], base_nn10_change=base["nn10"], probe_cov_all=cov_all)
                 out.append(rec)
-                print(f"   {b:6.0%} {name:8s} {k:4d} {ovl:9.2f} {100*lost[idx].mean():6.0f} {np.nanmean(pr[idx]):7.3f} {1-np.nanmean(nn[idx]):8.3f}")
+                print(f"   {b:6.0%} {name:8s} {k:4d} {ovl:9.2f} {100*lost[idx].mean():6.0f} {pm:7.3f} [{plo:6.3f},{phi:6.3f}] {cov:5d} {1-np.nanmean(nn[idx]):8.3f}")
+            # paired contrast on the SAME concepts is not possible (the sets differ); report the difference of means with a CI from independent bootstraps
+            kept_v = pr[np.array(sorted(sets["KEPT"]))]; dr1_v = pr[np.array(sorted(sets["dR1"]))]
+            kv = kept_v[np.isfinite(kept_v)]; dv = dr1_v[np.isfinite(dr1_v)]
+            if len(kv) >= 5 and len(dv) >= 5:
+                d = rng.choice(kv, (args.boot, len(kv))).mean(1) - rng.choice(dv, (args.boot, len(dv))).mean(1)
+                print(f"   {b:6.0%} KEPT - dR1 probe difference: {kv.mean()-dv.mean():+.3f} [{np.percentile(d,2.5):+.3f},{np.percentile(d,97.5):+.3f}]")
         # disagreement populations (relative to medians of the ranking metrics)
         hi_rank = (sr1 >= np.median(sr1)) & (dmap >= np.median(dmap))
         lo_rank = (sr1 <= np.quantile(sr1, 0.2))

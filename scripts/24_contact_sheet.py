@@ -38,7 +38,9 @@ def main():
     except Exception:
         font = ImageFont.load_default()
     for concept, queries in by.items():
-        models = sorted({m for q in queries.values() for m in q})
+        # teacher row first (openclip_* names), then students; labels "T:" / "S:" for the paper figure
+        models = sorted({m for q in queries.values() for m in q},
+                        key=lambda m: (0 if m.startswith("openclip") else 1, m))
         k = max(len(v) for q in queries.values() for v in q.values())
         W = P + (T + P) * (k + 1) + 140; H = P + len(queries) * (len(models) * (T + P) + P)
         sheet = Image.new("RGB", (W, H), "white"); draw = ImageDraw.Draw(sheet)
@@ -47,7 +49,8 @@ def main():
             for mi, m in enumerate(models):
                 nbrs = sorted(per_model.get(m, []), key=lambda r: int(r["rank"]))
                 x = P
-                draw.text((x, y + T // 2 - 6), m[:18], fill="black", font=font); x += 140
+                lab = ("teacher " if m.startswith("openclip") else "student ") + m.replace("openclip_", "").replace("mobileclip2_", "MC2-")[:12]
+                draw.text((x, y + T // 2 - 6), lab, fill="black", font=font); x += 140
                 if mi == 0 and nbrs:
                     sheet.paste(thumb(nbrs[0]["query_image"], T), (x, y))
                     draw.rectangle([x, y, x + T - 1, y + T - 1], outline="black", width=3)

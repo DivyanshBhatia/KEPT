@@ -8,7 +8,7 @@ can be reported (reviewers will ask).
         --resolutions 0.1 0.3 1 3 --k 15 --seeds 0 1 2
 Writes runs/<dataset>/<model>/induced_seed<s>.npz
 """
-import argparse, os, sys, time
+import argparse, os, sys, time, json
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -29,6 +29,10 @@ def main():
     ap.add_argument("--algo", choices=["leiden", "kmeans"], default="leiden",
                     help="ablation: 'kmeans' uses spherical k-means with K = GT leaf count instead of a kNN graph + Leiden "
                          "(requires --match_gt; coarse levels by agglomeration)")
+    ap.add_argument("--match_each", action="store_true",
+                    help="with --match_gt: bisect the resolution on EVERY model's own graph (each model lands on the "
+                         "GT node counts) instead of reusing the teacher's resolution; sensitivity control for the "
+                         "'different number of communities' objection")
     ap.add_argument("--match_gt", action="store_true",
                     help="pick resolutions on the FIRST model (the teacher) so cluster counts match the "
                          "ground-truth node counts per level; reuse them for all other models")
@@ -43,8 +47,7 @@ def main():
             if sub is None:
                 sub = np.random.default_rng(0).choice(E.shape[0], args.max_items, replace=False)
             E = E[sub]
-        if args.match_gt and m == args.models[0]:
-            import json
+        if args.match_gt and (m == args.models[0] or args.match_each):
             corpus = json.load(open(os.path.join(args.run, "corpus.json")))
             idx = sub if sub is not None else range(len(corpus["items"]))
             paths = [tuple(corpus["items"][i]["path"]) for i in idx]
@@ -70,9 +73,15 @@ def main():
                       f"(ratio {n_leaf/targets[-1]:.2f}); coarse levels agglomerated to {targets[:-1]}")
                 if n_leaf < 0.7 * targets[-1]:
                     print("  WARNING: graph cannot be split finely enough; try a smaller --k (5–8 for ~5-item classes)")
-                json.dump({"leaf_resolution": leaf_res, "targets": targets, "k": args.k, "coarse": args.coarse},
-                          open(os.path.join(args.run, "resolutions.json"), "w"))
+                if m == args.models[0]:
+                    json.dump({"leaf_resolution": leaf_res, "targets": targets, "k": args.k, "coarse": args.coarse,
+                               "match": "each" if args.match_each else "teacher"},
+                              open(os.path.join(args.run, "resolutions.json"), "w"))
                 matched = (leaf_res, targets[:-1], all_res)
+                if args.match_each:
+                    mp0 = os.path.join(d, "meta.json"); meta0 = json.load(open(mp0)) if os.path.exists(mp0) else {}
+                    meta0["own_resolutions"] = [float(r) for r in (all_res or [leaf_res])]
+                    json.dump(meta0, open(mp0, "w"))
         for s in args.seeds:
             out = os.path.join(d, f"induced_seed{s}.npz")
             mp = os.path.join(d, "meta.json"); meta = json.load(open(mp)) if os.path.exists(mp) else {}
@@ -81,14 +90,16 @@ def main():
             if s == args.seeds[0]:
                 orig = dict(meta)
                 stale_model = any(key in orig and orig[key] != val for key, val in
-                                  (("k", args.k), ("coarse", args.coarse), ("algo", args.algo)))
+                                  (("k", args.k), ("coarse", args.coarse), ("algo", args.algo),
+                                   ("match", "each" if args.match_each else "teacher")))
                 if stale_model:
                     print(f"{m}: existing clusterings were made with k={orig.get('k')} algo={orig.get('algo')} "
                           f"coarse={orig.get('coarse')}; recomputing all seeds for k={args.k} algo={args.algo} coarse={args.coarse}")
                     for ss in args.seeds:
                         fp = os.path.join(d, f"induced_seed{ss}.npz")
                         if os.path.exists(fp): os.remove(fp)
-            meta.update({"k": args.k, "coarse": args.coarse, "algo": args.algo}); json.dump(meta, open(mp, "w"))
+            meta.update({"k": args.k, "coarse": args.coarse, "algo": args.algo,
+                         "match": "each" if args.match_each else "teacher"}); json.dump(meta, open(mp, "w"))
             if os.path.exists(out):
                 continue
             t0 = time.time()
