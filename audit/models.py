@@ -68,7 +68,7 @@ REGISTRY: dict[str, ModelSpec] = {
     # second DFN teacher used in the MobileCLIP2 ensemble (39B samples seen); verify the tag with open_clip.list_pretrained()
     "openclip_vitl14_dfn2b_s39b": ModelSpec(
         name="openclip_vitl14_dfn2b_s39b", role="teacher", backend="open_clip",
-        model_name="ViT-L-14-quickgelu", pretrained="dfn2b_s39b",
+        model_name="ViT-L-14", pretrained="dfn2b_s39b",
         notes="DFN-2B ViT-L/14: the teacher family MobileCLIP2 was distilled from (ensemble of DFN models).",
     ),
 
