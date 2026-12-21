@@ -44,7 +44,6 @@ def main():
 
     if args.corpus_only:
         import glob
-        import numpy as np
         for f in sorted(glob.glob(os.path.join(args.out, corpus.name, "*", "items.npy"))):
             n = np.load(f, mmap_mode="r").shape[0]
             print(f"  {os.path.basename(os.path.dirname(f)):32s} items.npy rows={n}  corpus items={len(corpus.items)}  {'OK' if n == len(corpus.items) else 'MISMATCH: dataset layout differs from the one that was embedded'}")
