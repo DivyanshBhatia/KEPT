@@ -36,8 +36,8 @@ unset KEPT_TEACHER
 step "B2 fills: Recall@1 (SOP, CIFAR), Grocery S3/S4/B-LT"
 python scripts/02_retrieval.py --run runs/sop      --models $DFN $MC2 --mode image --level 2
 python scripts/02_retrieval.py --run runs/cifar100 --models $DFN $MC2 --mode image --level 2
-python scripts/run_family.py --config configs/grocery.yaml --teacher $DFN --students mobileclip2_s3 mobileclip2_s4 --k 8 --tau 0.3 --level 3 --min_nodes 10 --seeds 0 1 2
-python scripts/run_family.py --config configs/grocery.yaml --teacher openclip_vitl14_datacomp --students mobileclip_b_lt --k 8 --tau 0.3 --level 3 --min_nodes 10 --seeds 0 1 2
+python scripts/run_family.py --config configs/grocery.yaml --run runs/grocery --teacher $DFN --students mobileclip2_s3 mobileclip2_s4 --k 8 --tau 0.3 --level 3 --min_nodes 10 --seeds 0 1 2
+python scripts/run_family.py --config configs/grocery.yaml --run runs/grocery --teacher openclip_vitl14_datacomp --students mobileclip_b_lt --k 8 --tau 0.3 --level 3 --min_nodes 10 --seeds 0 1 2
 
 step "B3 L/14 zero-shot cost and linear recovery on the three hard corpora"
 declare -A K=([sop]=8 [fgvc_aircraft]=15 [inat2021_birds]=8)
