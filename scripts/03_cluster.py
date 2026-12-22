@@ -57,9 +57,23 @@ def main():
                 print(f"k-means inducer: K={targets[-1]} leaves, coarse levels agglomerated to {targets[:-1]}")
                 json.dump({"algo": "kmeans", "targets": targets, "k": args.k, "coarse": "agglomerate"},
                           open(os.path.join(args.run, "resolutions.json"), "w"))
-            g = None if args.algo == "kmeans" else hierarchy.knn_graph(E, k=args.k, seed=args.seeds[0])
+            # if this reference model already has stored partitions, reuse the resolutions recorded in them
+            # rather than re-bisecting: bisection on a rebuilt graph can land a hair away from the stored
+            # vector, and students must share the reference's stored resolutions exactly
+            stored = None
+            ref_npz = os.path.join(d, f"induced_seed{args.seeds[0]}.npz")
+            if (args.algo != "kmeans" and args.coarse == "leiden" and not args.match_each and m == args.models[0]
+                    and os.path.exists(ref_npz)):
+                sr = [float(r) for r in np.load(ref_npz)["resolutions"]]
+                if len(sr) == len(targets):
+                    stored = sr
+            g = None if (args.algo == "kmeans" or stored is not None) else hierarchy.knn_graph(E, k=args.k, seed=args.seeds[0])
             if args.algo == "kmeans":
                 pass
+            elif stored is not None:
+                all_res = stored
+                leaf_res = all_res[-1]
+                print(f"reusing stored resolutions {['%.3g' % r for r in all_res]} from {ref_npz} for GT node counts {targets}")
             elif args.coarse == "leiden":
                 all_res = hierarchy.auto_resolutions(g, targets, seed=args.seeds[0])
                 leaf_res = all_res[-1]
@@ -68,6 +82,8 @@ def main():
                 leaf_res = hierarchy.auto_resolutions(g, targets[-1:], seed=args.seeds[0])[0]
                 all_res = None
             n_leaf = int(hierarchy.leiden_levels(g, [leaf_res], seed=args.seeds[0])[0].max()) + 1 if g is not None else targets[-1]
+            if stored is not None:
+                matched = (leaf_res, targets[:-1], all_res)
             if g is not None:
                 print(f"leaf resolution {leaf_res:.3g} → {n_leaf} clusters for {targets[-1]} GT leaves "
                       f"(ratio {n_leaf/targets[-1]:.2f}); coarse levels agglomerated to {targets[:-1]}")
