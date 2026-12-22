@@ -29,6 +29,8 @@ def main():
     ap.add_argument("--algo", choices=["leiden", "kmeans"], default="leiden",
                     help="ablation: 'kmeans' uses spherical k-means with K = GT leaf count instead of a kNN graph + Leiden "
                          "(requires --match_gt; coarse levels by agglomeration)")
+    ap.add_argument("--force_reference", action="store_true",
+                    help="allow the reference model's existing partitions to be deleted and recomputed when their settings differ")
     ap.add_argument("--match_each", action="store_true",
                     help="with --match_gt: bisect the resolution on EVERY model's own graph (each model lands on the "
                          "GT node counts) instead of reusing the teacher's resolution; sensitivity control for the "
@@ -65,15 +67,17 @@ def main():
             if (args.algo != "kmeans" and args.coarse == "leiden" and not args.match_each and m == args.models[0]
                     and os.path.exists(ref_npz)):
                 sr = [float(r) for r in np.load(ref_npz)["resolutions"]]
-                if len(sr) == len(targets):
+                if len(sr) == len(targets) and np.isfinite(sr[-1]):
                     stored = sr
             g = None if (args.algo == "kmeans" or stored is not None) else hierarchy.knn_graph(E, k=args.k, seed=args.seeds[0])
             if args.algo == "kmeans":
                 pass
             elif stored is not None:
-                all_res = stored
-                leaf_res = all_res[-1]
-                print(f"reusing stored resolutions {['%.3g' % r for r in all_res]} from {ref_npz} for GT node counts {targets}")
+                leaf_res = stored[-1]
+                # a nan at a coarse level means that level was agglomerated from the leaf partition (nested path)
+                all_res = stored if all(np.isfinite(stored)) else None
+                print(f"reusing stored resolutions {['%.3g' % r for r in stored]} from {ref_npz} for GT node counts {targets}"
+                      + ("" if all_res is not None else " (coarse levels agglomerated)"))
             elif args.coarse == "leiden":
                 all_res = hierarchy.auto_resolutions(g, targets, seed=args.seeds[0])
                 leaf_res = all_res[-1]
@@ -101,7 +105,10 @@ def main():
         # fingerprint of what the partitions depend on: embedding content/shape, subset, and the resolutions used
         fp_rows = E[:: max(1, E.shape[0] // 512)]
         emb_fp = f"{E.shape[0]}x{E.shape[1]}:{float(np.abs(fp_rows).sum()):.6e}:{float(fp_rows[:, 0].sum()):.6e}"
-        res_used = [float(r) for r in ((matched[2] or [matched[0]]) if args.match_gt and args.algo != "kmeans" else resolutions)]
+        if args.match_gt and args.algo != "kmeans" and stored is not None:
+            res_used = [float(r) for r in stored]
+        else:
+            res_used = [float(r) for r in ((matched[2] or [matched[0]]) if args.match_gt and args.algo != "kmeans" else resolutions)]
         for s in args.seeds:
             out = os.path.join(d, f"induced_seed{s}.npz")
             mp = os.path.join(d, "meta.json"); meta = json.load(open(mp)) if os.path.exists(mp) else {}
@@ -109,18 +116,35 @@ def main():
             # decided from the meta as it was before this run touched it, so every seed is treated the same way
             if s == args.seeds[0]:
                 orig = dict(meta)
-                stale_model = any(key in orig and orig[key] != val for key, val in
-                                  (("k", args.k), ("coarse", args.coarse), ("algo", args.algo),
-                                   ("match", "each" if args.match_each else "teacher"),
-                                   ("emb_fp", emb_fp), ("resolutions_used", res_used),
-                                   ("max_items", args.max_items)))
+                def _differs(a, b):
+                    if isinstance(a, list) and isinstance(b, list):
+                        return len(a) != len(b) or not np.allclose(np.array(a, float), np.array(b, float), rtol=1e-9, atol=0, equal_nan=True)
+                    return a != b
+                # when the reference's stored resolutions are reused, they (and the coarse mode they imply) are
+                # authoritative, so those two keys are not grounds for staleness
+                checks = [("k", args.k), ("algo", args.algo), ("match", "each" if args.match_each else "teacher"),
+                          ("emb_fp", emb_fp), ("max_items", args.max_items)]
+                if stored is None:
+                    checks += [("coarse", args.coarse), ("resolutions_used", res_used)]
+                stale_keys = [key for key, val in checks if key in orig and _differs(orig[key], val)]
+                # the partitions themselves are the ground truth for the resolutions they were made at
+                if stored is not None and os.path.exists(out) and m != args.models[0]:
+                    have = [float(r) for r in np.load(out)["resolutions"]]
+                    if _differs(have, res_used):
+                        stale_keys.append("resolutions(npz)")
+                stale_model = bool(stale_keys)
+                if stale_model and m == args.models[0] and args.match_gt and not args.force_reference:
+                    raise SystemExit(f"{m}: its stored partitions were made with different settings ({', '.join(stale_keys)}: "
+                                     f"stored {[orig.get(k) for k in stale_keys]} vs requested). This is the reference model, so "
+                                     f"nothing is deleted; re-run with --force_reference to recompute its partitions (every student "
+                                     f"audited against it must then be re-clustered and re-scored).")
                 if stale_model:
                     print(f"{m}: existing clusterings were made with k={orig.get('k')} algo={orig.get('algo')} "
                           f"coarse={orig.get('coarse')}; recomputing all seeds for k={args.k} algo={args.algo} coarse={args.coarse}")
                     for ss in args.seeds:
                         fp = os.path.join(d, f"induced_seed{ss}.npz")
                         if os.path.exists(fp): os.remove(fp)
-            meta.update({"k": args.k, "coarse": args.coarse, "algo": args.algo,
+            meta.update({"k": args.k, "coarse": ("agglomerate" if (stored is not None and all_res is None) else args.coarse), "algo": args.algo,
                          "match": "each" if args.match_each else "teacher",
                          "emb_fp": emb_fp, "resolutions_used": res_used, "max_items": args.max_items}); json.dump(meta, open(mp, "w"))
             if os.path.exists(out):

@@ -21,6 +21,14 @@ def main():
     args = ap.parse_args()
     n_ok = n_bad = n_skip = 0
     fixes = []
+    variants, run_taus = {}, {}      # (run, student) -> [(suffix, tau, match)], run -> taus seen
+    for sp in glob.glob(os.path.join(args.runs, "*", "survival_*.json")):
+        d = json.load(open(sp)); run = os.path.dirname(sp)
+        stem = os.path.basename(sp)[len("survival_"):-len(".json")]
+        suffix = stem[len(d["student"]):] if stem.startswith(d["student"]) else ""
+        variants.setdefault((run, d["student"]), []).append((suffix, d.get("tau"), d.get("match", "best")))
+        if d.get("tau") is not None:
+            run_taus.setdefault(run, []).append(float(d["tau"]))
     done = set()
     precision_only = []
     for sp in sorted(glob.glob(os.path.join(args.runs, "*", "survival_*.json"))):
@@ -56,8 +64,8 @@ def main():
             print(f"MISMATCH {sp}  teacher={T}")
             for b in bad:
                 print("    " + b)
-            k, tau = ms.get("k", rj.get("k", "?")), d.get("tau", "?")
-            fixes.append((run, T, S, k, tau, seeds))
+            k = ms.get("k", rj.get("k", "?"))
+            fixes.append((run, T, S, k, seeds))
         else:
             n_ok += 1
     # reference meta vs reference npz
@@ -73,11 +81,16 @@ def main():
     print(f"\n{n_ok} student files share the reference's stored resolutions, {n_bad} do not, {n_skip} skipped (match=each or k-means)")
     if args.fix_cmds and fixes:
         print("\n# repair: recluster the student only (the reference's partitions are reused and its stored resolutions enforced):")
-        for run, T, S, k, tau, seeds in fixes:
+        for run, T, S, k, seeds in fixes:
             sd = " ".join(str(s) for s in seeds)
-            print(f"rm -f {run}/{S}/induced_seed*.npz {run}/survival_{S}.json")
-            print(f"python scripts/03_cluster.py --run {run} --models {T} {S} --seeds {sd} --match_gt --coarse leiden --k {k}")
-            print(f"python scripts/04_survival.py --run {run} --students {S} --seeds {sd} --tau {tau}")
+            vs = sorted(set(variants.get((run, S), [])))
+            print(f"rm -f {run}/{S}/induced_seed*.npz " + " ".join(f"{run}/survival_{S}{suf}.json" for suf, _, _ in vs))
+            print(f"KEPT_TEACHER={T} python scripts/03_cluster.py --run {run} --models {T} {S} --seeds {sd} --match_gt --coarse leiden --k {k}")
+            for suf, tau, match in vs:          # re-score every tau/match variant that existed for this student
+                if tau is None:                 # older survival files did not record tau: use the run's usual one
+                    ts = run_taus.get(run, []); tau = max(set(ts), key=ts.count) if ts else "?"
+                sfx = f" --suffix {suf}" if suf else ""
+                print(f"KEPT_TEACHER={T} python scripts/04_survival.py --run {run} --students {S} --seeds {sd} --tau {tau} --match {match}{sfx}")
 
 
 if __name__ == "__main__":
