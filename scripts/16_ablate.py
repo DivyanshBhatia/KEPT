@@ -18,7 +18,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def sh(cmd, quiet=True):
     r = subprocess.run([sys.executable] + cmd, capture_output=quiet, text=True)
     if r.returncode != 0:
-        print("!! failed:", " ".join(cmd[:3]), "\n", (r.stderr or "")[-800:])
+        print("!! failed:", " ".join(os.path.basename(c) for c in cmd), "\n", (r.stderr or "")[-3000:])
+        raise SystemExit(f"16_ablate: {os.path.basename(cmd[0])} failed; fix the error above and re-run (no CSV written)")
     return r
 
 

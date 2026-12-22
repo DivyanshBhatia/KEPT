@@ -6,7 +6,7 @@ Teacher outputs are computed once and reused by every later step.
 
     python scripts/01_embed.py --config configs/sop.yaml --models openclip_vitb32_laion400m tinyclip_vit63m32
 """
-import argparse, json, os, sys, time
+import argparse, json, json, os, sys, time
 import numpy as np, yaml
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -35,6 +35,12 @@ def main():
     # corpus index shared by all models
     idx_path = os.path.join(args.out, corpus.name, "corpus.json")
     if args.corpus_only and os.path.exists(idx_path):
+        old_ids = [it["id"] for it in json.load(open(idx_path))["items"]]
+        new_ids = [it["id"] for it in corpus.items]
+        if old_ids != new_ids:
+            k = next((i for i, (a, b) in enumerate(zip(old_ids, new_ids)) if a != b), min(len(old_ids), len(new_ids)))
+            raise SystemExit(f"corpus_only: the rebuilt item order differs from the existing corpus.json at position {k} "
+                             f"({len(old_ids)} vs {len(new_ids)} items); embeddings would no longer line up. Not overwriting.")
         os.remove(idx_path)
     if not os.path.exists(idx_path):
         json.dump({"name": corpus.name, "level_names": corpus.level_names,
@@ -44,9 +50,16 @@ def main():
 
     if args.corpus_only:
         import glob
+        ids = [it["id"] for it in corpus.items]
         for f in sorted(glob.glob(os.path.join(args.out, corpus.name, "*", "items.npy"))):
             n = np.load(f, mmap_mode="r").shape[0]
-            print(f"  {os.path.basename(os.path.dirname(f)):32s} items.npy rows={n}  corpus items={len(corpus.items)}  {'OK' if n == len(corpus.items) else 'MISMATCH: dataset layout differs from the one that was embedded'}")
+            mf = os.path.join(os.path.dirname(f), "item_ids.json")
+            if os.path.exists(mf):
+                same = json.load(open(mf)) == ids
+                status = "OK (ids and order verified)" if same else "MISMATCH: item ids/order differ from those embedded"
+            else:
+                status = "count OK, no item_ids.json to verify order" if n == len(ids) else "MISMATCH: dataset layout differs from the one that was embedded"
+            print(f"  {os.path.basename(os.path.dirname(f)):32s} items.npy rows={n}  corpus items={len(ids)}  {status}")
         print(f"wrote {idx_path}")
         return
 
@@ -71,6 +84,7 @@ def main():
         enc = models.load_encoder(spec, device=args.device, batch_size=args.batch)
         E = enc.encode_images([it["image"] for it in corpus.items])
         np.save(os.path.join(out, "items.npy"), E)
+        json.dump([it["id"] for it in corpus.items], open(os.path.join(out, "item_ids.json"), "w"))
         if corpus.queries:
             Q = enc.encode_texts([q["text"] for q in corpus.queries])
             np.save(os.path.join(out, "queries.npy"), Q)

@@ -89,7 +89,11 @@ def main():
             m["lost"] = int(m["teacher_resolved"] and not m["student_resolved"])
             m["kept"] = int(m["teacher_resolved"] and m["student_resolved"])
             merged.append(m)
-        out = os.path.join(args.out, f"consequence_{ds}.csv")
+        # name the output after the export file, so export_t2i_<ds>.csv -> consequence_t2i_<ds>.csv and the
+        # image-to-image consequence_<ds>.csv is not overwritten
+        tag = os.path.basename(path)[len("export_"):-len(".csv")] if os.path.basename(path).startswith("export_") else ds
+        os.makedirs(args.out, exist_ok=True)
+        out = os.path.join(args.out, f"consequence_{tag}.csv")
         with open(out, "w", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=list(merged[0].keys())); w.writeheader(); w.writerows(merged)
 

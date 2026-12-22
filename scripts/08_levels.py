@@ -33,8 +33,13 @@ def main():
         print(f"{'level':>5s} {'name':12s} {'nodes':>6s} {'teacher':>8s} | {'head':>13s} {'torso':>13s} {'tail':>13s} | {'all':>6s}")
         for lvl in sorted({int(k) for s in seeds for k in d["seeds"][s]["teacher_relative"]}):
             L = str(lvl)
-            t_rate = np.mean([d["seeds"][s]["teacher"]["levels"][L]["by_bucket"].get("all", {}).get("survival_rate",
-                      np.mean([v["survival_rate"] for v in d["seeds"][s]["teacher"]["levels"][L]["by_bucket"].values()])) for s in seeds])
+            # coverage and overall retention straight from the concept records: per-seed rates, averaged over seeds
+            t_rate = np.mean([np.mean([v["survived"] for v in d["seeds"][s]["teacher"]["levels"][L]["nodes"].values()]) for s in seeds])
+            per_seed_all = []
+            for s in seeds:
+                tn = d["seeds"][s]["teacher"]["levels"][L]["nodes"]; sn = d["seeds"][s]["student"]["levels"][L]["nodes"]
+                res = [n for n, v in tn.items() if v["survived"]]
+                if res: per_seed_all.append(np.mean([sn[n]["survived"] for n in res]))
             n_nodes = d["seeds"][seeds[0]]["teacher"]["levels"][L]["n_nodes"]
             cells, tot = [], [0, 0]
             for b in ("head", "torso", "tail"):
@@ -49,24 +54,31 @@ def main():
                 c = ceil.get(L, {}).get(b)
                 cell = f"{rate:5.3f} [{rate / c:5.3f}]" if c else f"{rate:5.3f} [  -  ]"
                 if args.bootstrap:
-                    # node-level outcomes pooled over seeds: 1 if student kept a teacher-resolved node
-                    outcomes = []
+                    # resample CONCEPT identities; each sampled concept keeps its outcomes in every seed
+                    # (the same concept in three clustering runs is one observation, not three)
+                    from audit.metrics import bucketize
+                    per_concept = {}   # concept -> list of (teacher_resolved, student_kept) over seeds
                     for s in seeds:
-                        tn = d["seeds"][s]["teacher"]["levels"][L]["nodes"]
-                        sn = d["seeds"][s]["student"]["levels"][L]["nodes"]
-                        sizes = {n: v["size"] for n, v in tn.items() if v["survived"]}
-                        if len(sizes) < 3:
-                            continue
-                        from audit.metrics import bucketize
-                        bk = bucketize({tuple(n.split(" > ")): sz for n, sz in sizes.items()})
-                        outcomes += [int(sn[n]["survived"]) for n in sizes if bk[tuple(n.split(" > "))] == b]
-                    if outcomes:
-                        o = np.array(outcomes)
-                        bs = [o[rng.integers(0, len(o), len(o))].mean() for _ in range(args.bootstrap)]
-                        lo, hi = np.percentile(bs, [2.5, 97.5])
-                        cell += f" ({lo:.2f}-{hi:.2f})"
+                        tn = d["seeds"][s]["teacher"]["levels"][L]["nodes"]; sn = d["seeds"][s]["student"]["levels"][L]["nodes"]
+                        sizes = {n: v["size"] for n, v in tn.items()}
+                        bk = bucketize({tuple(n.split(" > ")): sz for n, sz in sizes.items()}) if len(sizes) >= 3 else {}
+                        for n, v in tn.items():
+                            if bk.get(tuple(n.split(" > "))) == b:
+                                per_concept.setdefault(n, []).append((int(v["survived"]), int(v["survived"] and sn[n]["survived"])))
+                    names_b = list(per_concept)
+                    if names_b:
+                        T = np.array([[t for t, _ in per_concept[n]] for n in names_b], float)   # concepts x seeds
+                        K = np.array([[k for _, k in per_concept[n]] for n in names_b], float)
+                        bs = []
+                        for _ in range(args.bootstrap):
+                            ix = rng.integers(0, len(names_b), len(names_b))
+                            tt = T[ix].sum(0)
+                            if np.all(tt > 0): bs.append(float(np.mean(K[ix].sum(0) / tt)))
+                        if bs:
+                            lo, hi = np.percentile(bs, [2.5, 97.5])
+                            cell += f" ({lo:.2f}-{hi:.2f})"
                 cells.append(cell)
-            allr = tot[1] / tot[0] if tot[0] else float("nan")
+            allr = float(np.mean(per_seed_all)) if per_seed_all else float("nan")   # macro over seeds, all eligible concepts
             print(f"{lvl:5d} {names[lvl][:12]:12s} {n_nodes:6d} {t_rate:8.3f} | " + " ".join(cells) + f" | {allr:6.3f}")
 
 

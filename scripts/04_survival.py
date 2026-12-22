@@ -91,6 +91,10 @@ def main():
         for seed in args.seeds:
             _, _, subset = load_induced(os.path.join(args.run, t_name), seed)
             levels, labels, gt_pairs = gt_levels_for(corpus, subset)
+            _, _, s_subset = load_induced(os.path.join(args.run, s_name), seed)
+            if not np.array_equal(np.asarray(subset), np.asarray(s_subset)):
+                raise SystemExit(f"{s_name} seed{seed}: student partition was computed on a different item subset than the "
+                                 f"teacher's ({len(s_subset)} vs {len(subset)} items or different order); re-run 03_cluster")
             T, t_parts = audit_model(os.path.join(args.run, t_name), seed, levels, labels, gt_pairs, args.tau, args.min_size, args.match)
             S, s_parts = audit_model(os.path.join(args.run, s_name), seed, levels, labels, gt_pairs, args.tau, args.min_size, args.match)
             # student vs teacher partition agreement, level by level

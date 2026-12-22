@@ -17,7 +17,7 @@
 """
 import argparse, json, os, sys
 from collections import defaultdict
-from itertools import combinations
+from itertools import permutations
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -77,7 +77,9 @@ def main():
             sizes = {n: r["size"] for n, r in surv[args.seeds[0]].items()}
             buckets = metrics.bucketize(sizes)
             agg = defaultdict(list)
-            for i, j in combinations(args.seeds, 2):
+            # all ORDERED pairs of distinct seeds (i,j) and (j,i): kept = resolved at i AND j / resolved at i.
+            # Directional retention is asymmetric, so the baseline must not depend on seed order (manuscript Eq. 3).
+            for i, j in permutations(args.seeds, 2):
                 kept = defaultdict(lambda: [0, 0])
                 for n, r in surv[i].items():
                     if r["survived"]:

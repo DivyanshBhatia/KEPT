@@ -82,6 +82,10 @@ def main():
                     mp0 = os.path.join(d, "meta.json"); meta0 = json.load(open(mp0)) if os.path.exists(mp0) else {}
                     meta0["own_resolutions"] = [float(r) for r in (all_res or [leaf_res])]
                     json.dump(meta0, open(mp0, "w"))
+        # fingerprint of what the partitions depend on: embedding content/shape, subset, and the resolutions used
+        fp_rows = E[:: max(1, E.shape[0] // 512)]
+        emb_fp = f"{E.shape[0]}x{E.shape[1]}:{float(np.abs(fp_rows).sum()):.6e}:{float(fp_rows[:, 0].sum()):.6e}"
+        res_used = [float(r) for r in ((matched[2] or [matched[0]]) if args.match_gt and args.algo != "kmeans" else resolutions)]
         for s in args.seeds:
             out = os.path.join(d, f"induced_seed{s}.npz")
             mp = os.path.join(d, "meta.json"); meta = json.load(open(mp)) if os.path.exists(mp) else {}
@@ -91,7 +95,9 @@ def main():
                 orig = dict(meta)
                 stale_model = any(key in orig and orig[key] != val for key, val in
                                   (("k", args.k), ("coarse", args.coarse), ("algo", args.algo),
-                                   ("match", "each" if args.match_each else "teacher")))
+                                   ("match", "each" if args.match_each else "teacher"),
+                                   ("emb_fp", emb_fp), ("resolutions_used", res_used),
+                                   ("max_items", args.max_items)))
                 if stale_model:
                     print(f"{m}: existing clusterings were made with k={orig.get('k')} algo={orig.get('algo')} "
                           f"coarse={orig.get('coarse')}; recomputing all seeds for k={args.k} algo={args.algo} coarse={args.coarse}")
@@ -99,7 +105,8 @@ def main():
                         fp = os.path.join(d, f"induced_seed{ss}.npz")
                         if os.path.exists(fp): os.remove(fp)
             meta.update({"k": args.k, "coarse": args.coarse, "algo": args.algo,
-                         "match": "each" if args.match_each else "teacher"}); json.dump(meta, open(mp, "w"))
+                         "match": "each" if args.match_each else "teacher",
+                         "emb_fp": emb_fp, "resolutions_used": res_used, "max_items": args.max_items}); json.dump(meta, open(mp, "w"))
             if os.path.exists(out):
                 continue
             t0 = time.time()
