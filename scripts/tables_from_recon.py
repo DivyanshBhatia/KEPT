@@ -2,7 +2,7 @@
 """Regenerate the paper's NCR tables from the upstream validation/reconciliation CSV (ordered-pair baseline,
 mean per-seed CRR). Prints each table body as LaTeX rows plus a diff against the numbers currently in main.tex.
 
-    python tables_from_recon.py recon.csv [--tex main.tex]
+    python tables_from_recon.py validation.csv [--include-failed]   # failed partition checks print as -- unless the flag is given
 """
 import csv, sys, re, math
 from collections import defaultdict
@@ -15,10 +15,13 @@ ORDER = ['sop', 'stanford_cars', 'fgvc_aircraft', 'inat2021_birds', 'grocery', '
 DFN, DC, L400, B32 = 'openclip_vitl14_dfn2b', 'openclip_vitl14_datacomp', 'openclip_vitl14_laion400m', 'openclip_vitb32_laion400m'
 
 
-def load(path):
+def load(path, include_failed=False):
     rows = list(csv.DictReader(open(path)))
     idx = {}
     for r in rows:
+        # rows whose partition check did not pass are never used for a table cell (they print as --)
+        if not include_failed and not str(r.get('partition_check', 'pass')).lower().startswith(('pass', 'ok')):
+            continue
         st = r['setting']
         st = st[len('survival_'):] if st.startswith('survival_') else st
         st = st[:-5] if st.endswith('.json') else st
@@ -133,7 +136,7 @@ def table_ridge(idx):
 
 
 def main():
-    rows, idx = load(sys.argv[1])
+    rows, idx = load(sys.argv[1], include_failed='--include-failed' in sys.argv)
     table_dfn(idx); table_t39b(idx); table_hier(idx); table_reverse(idx); table_families(idx); table_ablation(idx); table_matched(idx); table_ridge(idx)
     # largest legacy -> ordered change among primary DFN leaf rows
     ch = [(abs(float(r['ncr_change'])), r['dataset'], r['setting']) for r in rows
