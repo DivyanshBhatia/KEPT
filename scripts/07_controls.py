@@ -87,7 +87,9 @@ def main():
                         for b in (buckets[n], "all"):
                             kept[b][0] += 1; kept[b][1] += k
                 for b in ("head", "torso", "tail", "all"):
-                    if kept[b][0] >= args.min_nodes:
+                    # no min_nodes filter here: the baseline is the plain ordered-pair mean (undefined only when a seed
+                    # resolves nothing); 08_levels hides low-support buckets at display time. Matches KEPT_validate_upstream.
+                    if kept[b][0] > 0:
                         agg[b].append(kept[b][1] / kept[b][0])
             row = {b: float(np.mean(agg[b])) if agg[b] else None for b in ("head", "torso", "tail", "all")}
             result[str(lvl)] = row
