@@ -4,7 +4,7 @@ so a different clustering setting (k, coarse mode) can be run and audited side b
 
     python scripts/make_variant.py --src runs/sop --dst runs/sop_k6 --models openclip_vitb32_laion400m tinyclip_vit63m32
 """
-import argparse, os, shutil
+import argparse, json, os, shutil
 
 
 def main():
@@ -24,7 +24,12 @@ def main():
                 os.symlink(s, t)
         meta = os.path.join(args.src, m, "meta.json")
         if os.path.exists(meta):
-            shutil.copy(meta, os.path.join(args.dst, m))
+            # keep the model/embedding description, drop the source run's clustering settings: a variant is
+            # clustered with its own k / matching rule and must not look like a stale copy of the source run
+            d = json.load(open(meta))
+            for key in ("k", "coarse", "algo", "match", "resolutions_used", "own_resolutions", "max_items"):
+                d.pop(key, None)
+            json.dump(d, open(os.path.join(args.dst, m, "meta.json"), "w"), indent=1)
     print(f"{args.dst}: {os.listdir(args.dst)}")
 
 
