@@ -36,8 +36,15 @@ def main():
     ap.add_argument("--budgets", nargs="+", type=float, default=[0.05, 0.10, 0.20, 0.30])
     ap.add_argument("--min_lost", type=int, default=15)
     ap.add_argument("--out", default="report")
+    ap.add_argument("--common_probe", action="store_true",
+                    help="common-probe protocol: rank only the probe-covered reference-resolved concepts (same population for every "
+                         "diagnostic), budgets as a fraction of that population (k<3 dropped), and a paired KEPT-dR1 contrast whose "
+                         "CI jointly resamples the concepts and re-ranks both diagnostics in every draw")
+    ap.add_argument("--seed", type=int, default=20261224)
     args = ap.parse_args()
     rows = list(csv.DictReader(open(args.consequence)))
+    if args.common_probe:
+        return common_probe(args, rows)
     ds = rows[0]["dataset"] if "dataset" in rows[0] else os.path.basename(args.consequence).replace("consequence_", "").replace(".csv", "")
     probe = defaultdict(dict)
     if args.probe and os.path.exists(args.probe):
@@ -97,6 +104,49 @@ def main():
         for i in sorted(B, key=lambda i: sr1[i])[:6]:
             print(f"      {ids[i].split(' > ')[-1][:40]:40s} sR@1={sr1[i]:.2f} tR@1={f(TR[i]['t_r1']):.2f} dMAP={dmap[i]:+.2f} sJacc={sj[i]:.2f} probe={pr[i]:+.2f} nn10={nn[i]:.2f}")
     p = os.path.join(args.out, f"budget_{ds}.csv"); os.makedirs(args.out, exist_ok=True)
+    if out:
+        with open(p, "w", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=list(out[0].keys())); w.writeheader(); w.writerows(out)
+        print("\nwrote", p)
+
+
+def common_probe(args, rows):
+    ds = rows[0]["dataset"] if "dataset" in rows[0] else os.path.basename(args.consequence).replace("consequence_", "").replace(".csv", "")
+    probe = defaultdict(dict)
+    for r in csv.DictReader(open(args.probe)):
+        probe[r["student"]][r["concept"]] = f(r["teacher_centroid"]) - f(r["student_centroid"])
+    out = []
+    for s in args.students or sorted(set(r["student"] for r in rows)):
+        TR = [r for r in rows if r["student"] == s and r["teacher_resolved"] == "1" and r["t_r1"] not in ("", "nan")]
+        lost_all = sum(int(r["lost"]) for r in TR)
+        if len(TR) < 20 or lost_all < args.min_lost:
+            print(f"== {ds} :: {s}: {len(TR)} concepts, {lost_all} lost -> skipped"); continue
+        C = [r for r in TR if np.isfinite(probe[s].get(r["concept_id"], np.nan))]      # the common, probe-covered population
+        n = len(C); pr = np.array([probe[s][r["concept_id"]] for r in C]); lost = np.array([int(r["lost"]) for r in C])
+        sc = {"R1": -np.array([f(r["s_r1"]) for r in C]), "dR1": -np.array([f(r["d_r1"]) for r in C]),
+              "dMAP": -np.array([f(r["d_map"]) for r in C]), "KEPT": -np.array([f(r["student_jacc"]) for r in C]),
+              "KEPTdeg": np.array([f(r["teacher_jacc"]) - f(r["student_jacc"]) for r in C])}
+        print(f"\n== {ds} :: {s}  common probe-covered population n={n} (of {len(TR)} reference-resolved; {lost.sum()} lost in it)")
+        rng = np.random.default_rng(args.seed)
+        for b in args.budgets:
+            k = int(round(b * n))
+            if k < 3: continue
+            top = {nm: np.argsort(-v, kind="stable")[:k] for nm, v in sc.items()}
+            J = len(set(top["dR1"]) & set(top["KEPT"])) / len(set(top["dR1"]) | set(top["KEPT"]))
+            means = {nm: float(pr[idx].mean()) for nm, idx in top.items()}
+            diff = means["KEPT"] - means["dR1"]
+            bs = []
+            for _ in range(args.boot):                     # joint resample + re-rank both diagnostics
+                i = rng.integers(0, n, n)
+                a = pr[i][np.argsort(-sc["KEPT"][i], kind="stable")[:k]].mean(); d = pr[i][np.argsort(-sc["dR1"][i], kind="stable")[:k]].mean()
+                bs.append(a - d)
+            lo, hi = np.percentile(bs, [2.5, 97.5])
+            rec = dict(dataset=ds, student=s, budget=b, k=k, n_common=n, J=J, **{"def_" + nm: means[nm] for nm in sc},
+                       frac_lost_KEPT=float(lost[top["KEPT"]].mean()), frac_lost_dR1=float(lost[top["dR1"]].mean()),
+                       diff_KEPT_minus_dR1=diff, diff_lo=float(lo), diff_hi=float(hi))
+            out.append(rec)
+            print(f"   {b:4.0%} k={k:4d} J={J:.2f}  R1={100*means['R1']:5.1f} dR1={100*means['dR1']:5.1f} dMAP={100*means['dMAP']:5.1f} KEPT={100*means['KEPT']:5.1f} KEPTdeg={100*means['KEPTdeg']:5.1f}  KEPT-dR1={100*diff:+5.1f} [{100*lo:+5.1f},{100*hi:+5.1f}]")
+    p = os.path.join(args.out, f"budget_common_{ds}.csv"); os.makedirs(args.out, exist_ok=True)
     if out:
         with open(p, "w", newline="") as fh:
             w = csv.DictWriter(fh, fieldnames=list(out[0].keys())); w.writeheader(); w.writerows(out)
