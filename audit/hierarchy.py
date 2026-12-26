@@ -57,15 +57,22 @@ def knn_graph(emb: np.ndarray, k: int = 15, seed: int = 0):
     return g
 
 
-def leiden_levels(g, resolutions: Sequence[float], seed: int = 0) -> List[np.ndarray]:
-    import leidenalg as la
+PARTITIONER = "leiden"     # "leiden" (RB-configuration, default) or "louvain" (igraph multilevel, same objective)
 
-    parts = []
-    for r in resolutions:
-        p = la.find_partition(g, la.RBConfigurationVertexPartition,
-                              weights="weight", resolution_parameter=r, seed=seed)
-        parts.append(np.asarray(p.membership, dtype=np.int64))
-    return parts
+
+def _partition(g, r: float, seed: int) -> np.ndarray:
+    if PARTITIONER == "louvain":
+        import random
+        random.seed(seed)                      # python-igraph draws from Python's random module
+        p = g.community_multilevel(weights="weight", resolution=r)
+        return np.asarray(p.membership, dtype=np.int64)
+    import leidenalg as la
+    p = la.find_partition(g, la.RBConfigurationVertexPartition, weights="weight", resolution_parameter=r, seed=seed)
+    return np.asarray(p.membership, dtype=np.int64)
+
+
+def leiden_levels(g, resolutions: Sequence[float], seed: int = 0) -> List[np.ndarray]:
+    return [_partition(g, r, seed) for r in resolutions]
 
 
 def nest(partitions: List[np.ndarray]) -> Set[Tuple[Tuple[int, int], Tuple[int, int]]]:
@@ -100,12 +107,8 @@ def auto_resolutions(g, targets: Sequence[int], seed: int = 0, lo: float = 0.01,
     """Bisection (in log space) for resolutions whose cluster counts approximate ``targets``.
     Run this ONCE on the teacher graph and reuse the resolutions for every student, so the
     procedure stays identical across models."""
-    import leidenalg as la
-
     def count(r):
-        p = la.find_partition(g, la.RBConfigurationVertexPartition, weights="weight",
-                              resolution_parameter=r, seed=seed)
-        return max(p.membership) + 1
+        return int(_partition(g, r, seed).max()) + 1
 
     out = []
     for t in targets:
@@ -151,6 +154,20 @@ def induce_nested(emb: np.ndarray, leaf_resolution: float, coarse_counts: Sequen
     leaf = leiden_levels(g, [leaf_resolution], seed=seed)[0]
     parts = agglomerate_levels(emb, leaf, coarse_counts)
     return Induced(parts, [float("nan")] * len(coarse_counts) + [leaf_resolution], nest(parts))
+
+
+def induce_agglo(emb: np.ndarray, n_leaf: int, coarse_counts: Sequence[int], k: int = 15, seed: int = 0) -> Induced:
+    """Ablation inducer: leaf partition by connectivity-constrained Ward agglomerative clustering on the cosine
+    kNN graph, cut at the ground-truth leaf count; coarser levels by agglomerating leaf centroids. Deterministic."""
+    from sklearn.neighbors import kneighbors_graph
+    from sklearn.cluster import AgglomerativeClustering
+
+    X = emb / np.maximum(np.linalg.norm(emb, axis=1, keepdims=True), 1e-8)
+    conn = kneighbors_graph(X, k, metric="cosine", include_self=False)
+    leaf = AgglomerativeClustering(n_clusters=int(n_leaf), linkage="ward", connectivity=conn).fit_predict(X).astype(np.int64)
+    _, leaf = np.unique(leaf, return_inverse=True)
+    parts = agglomerate_levels(emb, leaf, coarse_counts)
+    return Induced(parts, [float("nan")] * (len(coarse_counts) + 1), nest(parts))
 
 
 def induce_kmeans(emb: np.ndarray, n_leaf: int, coarse_counts: Sequence[int], seed: int = 0) -> Induced:
