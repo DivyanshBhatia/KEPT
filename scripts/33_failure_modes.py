@@ -15,6 +15,7 @@ needed to cover 80% of the concept's items (1 = intact).  Retained concepts are 
 Outputs:  <out>  per run/student/level summary;  <out stem>_concepts.csv  per-concept leaf rows (seed means).
 
     python scripts/33_failure_modes.py --runs runs --dirs stanford_cars fgvc_aircraft inat2021_birds imagenetv2 sop grocery cifar100 --out report/failure_modes.csv
+    python scripts/33_failure_modes.py --runs runs --dirs stanford_cars fgvc_aircraft inat2021_birds imagenetv2 sop --tau 0.5 --out report/failure_modes_tau05.csv   # common threshold
 """
 import argparse, csv, glob, json, os, sys
 from collections import defaultdict
@@ -54,6 +55,7 @@ def main():
     ap.add_argument("--students", nargs="+", default=None)
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     ap.add_argument("--min_size", type=int, default=5)
+    ap.add_argument("--tau", type=float, default=None, help="override the stored tau for every run (common-threshold sensitivity)")
     ap.add_argument("--out", default="report/failure_modes.csv")
     args = ap.parse_args()
     dirs = args.dirs or sorted(os.path.basename(d) for d in glob.glob(os.path.join(args.runs, "*")) if os.path.exists(os.path.join(d, "corpus.json")))
@@ -78,7 +80,7 @@ def main():
                 if not sib:
                     print(f"skip {f}: no tau"); continue
                 tau = sib[0]
-            tau = float(tau)
+            tau = float(tau) if args.tau is None else args.tau
             ok = True
             for seed in args.seeds:
                 for m in (t, s):
