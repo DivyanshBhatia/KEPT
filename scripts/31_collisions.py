@@ -101,11 +101,19 @@ def main():
         cache = {}          # (model, seed) -> per-level (R, R1, coll, maxg, n_nodes)
         for f in files:
             j = json.load(open(f))
-            t, s, tau = j["teacher"], j["student"], float(j["tau"])
+            t, s = j["teacher"], j["student"]
             if args.students and s not in args.students:
                 continue
             if j.get("match", "best") != "best":
                 continue
+            if "tau" in j:
+                tau = float(j["tau"])
+            else:                                   # older survival files: take tau from a sibling file
+                sib = [json.load(open(g)).get("tau") for g in files if g != f]
+                sib = [x for x in sib if x is not None]
+                if not sib:
+                    print(f"skip {f}: no tau"); continue
+                tau = float(sib[0]); print(f"{os.path.basename(f)}: no tau stored, using {tau} from sibling files")
             per_level = defaultdict(lambda: {"T": [], "S": []})
             ok = True
             for seed in args.seeds:
@@ -151,10 +159,17 @@ def main():
             leaf = rows[-1]
             print(f"{ds:16s} {s:28s} L{leaf['level']}: collisions T {leaf['coll_frac_T']:.3f} S {leaf['coll_frac_S']:.3f} (max group {leaf['max_group_T']}/{leaf['max_group_S']})  "
                   f"NCR {leaf['ncr']:.3f} -> one-to-one {leaf['ncr_1to1']:.3f}  CRR {leaf['crr']:.3f} -> {leaf['crr_1to1']:.3f}", flush=True)
-    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
-    with open(args.out, "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys())); w.writeheader(); w.writerows(rows)
+        write(rows, args.out)          # partial results survive a crash
+    write(rows, args.out)
     print(f"wrote {args.out}: {len(rows)} rows")
+
+
+def write(rows, out):
+    if not rows:
+        return
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
+    with open(out, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys())); w.writeheader(); w.writerows(rows)
 
 
 if __name__ == "__main__":
