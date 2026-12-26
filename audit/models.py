@@ -32,7 +32,7 @@ except ImportError:  # keep import-light for metrics-only use
 class ModelSpec:
     name: str                       # short id used in file names
     role: str                       # "teacher" | "student"
-    backend: str                    # "open_clip" | "hf"
+    backend: str                    # "open_clip" | "hf" | "timm"
     model_name: str                 # backend-specific architecture id
     pretrained: Optional[str] = None  # open_clip tag or local checkpoint path
     teacher: Optional[str] = None   # name of the teacher this student was distilled from
@@ -199,6 +199,35 @@ REGISTRY: dict[str, ModelSpec] = {
 
 
 # ---------------------------------------------------------------------------
+# DINOv2 (self-supervised; the released S/B/L are distilled from the ViT-g/14 teacher).  Image-only: no text
+# encoder, so text-to-image / zero-shot steps are skipped for these models.  Backend "timm": CLS-token features
+# at 224 px (pos-embed resampled from 518).  Verify names with timm.list_models('*dinov2*') before a full run.
+# ---------------------------------------------------------------------------
+REGISTRY.update({
+    "dinov2_vitg14": ModelSpec(
+        name="dinov2_vitg14", role="teacher", backend="timm",
+        model_name="vit_giant_patch14_dinov2.lvd142m",
+        notes="DINOv2 ViT-g/14 teacher (1.1B params): the model the released S/B/L were distilled from.",
+    ),
+    "dinov2_vitl14": ModelSpec(
+        name="dinov2_vitl14", role="student", backend="timm",
+        model_name="vit_large_patch14_dinov2.lvd142m", teacher="dinov2_vitg14",
+        notes="DINOv2 ViT-L/14, distilled from ViT-g/14.",
+    ),
+    "dinov2_vitb14": ModelSpec(
+        name="dinov2_vitb14", role="student", backend="timm",
+        model_name="vit_base_patch14_dinov2.lvd142m", teacher="dinov2_vitg14",
+        notes="DINOv2 ViT-B/14, distilled from ViT-g/14.",
+    ),
+    "dinov2_vits14": ModelSpec(
+        name="dinov2_vits14", role="student", backend="timm",
+        model_name="vit_small_patch14_dinov2.lvd142m", teacher="dinov2_vitg14",
+        notes="DINOv2 ViT-S/14, distilled from ViT-g/14.",
+    ),
+})
+
+
+# ---------------------------------------------------------------------------
 # Encoder wrapper
 # ---------------------------------------------------------------------------
 @dataclasses.dataclass
@@ -299,13 +328,27 @@ def load_encoder(spec: ModelSpec, device: Optional[str] = None, batch_size: int 
             to = model.text_model(input_ids=inp["input_ids"], attention_mask=inp.get("attention_mask"))
             feats = model.text_projection(_as_tensor(to))
             return feats.float().cpu().numpy()
+    elif spec.backend == "timm":
+        import timm
+        from PIL import Image
+        model = timm.create_model(spec.model_name, pretrained=True, num_classes=0, img_size=224).to(device).eval()
+        cfg = timm.data.resolve_data_config({}, model=model)
+        cfg["input_size"] = (3, 224, 224)              # pretrained cfg says 518; we run at 224 (pos-embed resampled)
+        preprocess = timm.data.create_transform(**cfg, is_training=False)
+
+        @torch.no_grad()
+        def _img(paths):
+            ims = torch.stack([preprocess(Image.open(p).convert("RGB")) for p in paths]).to(device)
+            return model(ims).float().cpu().numpy()        # pooled (CLS) features, pre-normalisation
+
+        _txt = None
     else:
         raise ValueError(f"unknown backend {spec.backend}")
 
     return Encoder(
         spec=spec,
         encode_images=lambda paths: _l2n(_batched(_img, list(paths), batch_size)),
-        encode_texts=lambda texts: _l2n(_batched(_txt, list(texts), batch_size)),
+        encode_texts=(lambda texts: _l2n(_batched(_txt, list(texts), batch_size))) if _txt is not None else None,
     )
 
 

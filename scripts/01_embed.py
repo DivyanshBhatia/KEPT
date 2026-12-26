@@ -85,10 +85,10 @@ def main():
         E = enc.encode_images([it["image"] for it in corpus.items])
         np.save(os.path.join(out, "items.npy"), E)
         json.dump([it["id"] for it in corpus.items], open(os.path.join(out, "item_ids.json"), "w"))
-        if corpus.queries:
+        if corpus.queries and enc.encode_texts is not None:
             Q = enc.encode_texts([q["text"] for q in corpus.queries])
             np.save(os.path.join(out, "queries.npy"), Q)
-        if all(it["text"] for it in corpus.items):
+        if all(it["text"] for it in corpus.items) and enc.encode_texts is not None:
             T = enc.encode_texts([it["text"] for it in corpus.items])
             np.save(os.path.join(out, "item_texts.npy"), T)
         json.dump({"model": spec.__dict__, "n_items": len(corpus.items),
