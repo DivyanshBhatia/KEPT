@@ -39,7 +39,7 @@ def main():
         ms = json.load(open(meta_s)) if os.path.exists(meta_s) else {}
         res_json = os.path.join(run, "resolutions.json")
         rj = json.load(open(res_json)) if os.path.exists(res_json) else {}
-        if ms.get("match") == "each" or run.endswith("_matched") or ms.get("algo") == "kmeans" or rj.get("algo") == "kmeans" or run.endswith("_kmeans"):
+        if ms.get("match") == "each" or run.endswith("_matched") or ms.get("algo") in ("kmeans", "agglo") or rj.get("algo") in ("kmeans", "agglo") or run.endswith("_kmeans") or run.endswith("_agglo"):
             n_skip += 1
             continue
         if (run, T, S) in done:          # one student dir is shared by its tau/match sweep files; check it once

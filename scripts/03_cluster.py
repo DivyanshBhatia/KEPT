@@ -8,6 +8,7 @@ can be reported (reviewers will ask).
         --resolutions 0.1 0.3 1 3 --k 15 --seeds 0 1 2
 Writes runs/<dataset>/<model>/induced_seed<s>.npz
 """
+COUNT_ALGOS = ("kmeans", "agglo")
 import argparse, os, sys, time, json
 import numpy as np
 
@@ -26,7 +27,7 @@ def main():
     ap.add_argument("--coarse", choices=["agglomerate", "leiden"], default="agglomerate",
                     help="with --match_gt: build coarse levels by agglomerating leaf clusters (exact nesting) "
                          "or by direct Leiden at a resolution matched to each GT level (cleaner coarse clusters)")
-    ap.add_argument("--algo", choices=["leiden", "kmeans"], default="leiden",
+    ap.add_argument("--algo", choices=["leiden", "kmeans", "louvain", "agglo"], default="leiden",
                     help="ablation: 'kmeans' uses spherical k-means with K = GT leaf count instead of a kNN graph + Leiden "
                          "(requires --match_gt; coarse levels by agglomeration)")
     ap.add_argument("--force_reference", action="store_true",
@@ -39,6 +40,8 @@ def main():
                     help="pick resolutions on the FIRST model (the teacher) so cluster counts match the "
                          "ground-truth node counts per level; reuse them for all other models")
     args = ap.parse_args()
+    if args.algo == "louvain":
+        hierarchy.PARTITIONER = "louvain"
     resolutions = list(args.resolutions)
 
     sub = None
@@ -54,23 +57,23 @@ def main():
             idx = sub if sub is not None else range(len(corpus["items"]))
             paths = [tuple(corpus["items"][i]["path"]) for i in idx]
             targets = [len({p[: l + 1] for p in paths}) for l in range(1, len(corpus["level_names"]))]
-            if args.algo == "kmeans":
+            if args.algo in COUNT_ALGOS:
                 matched = (None, targets[:-1], None, targets[-1])
-                print(f"k-means inducer: K={targets[-1]} leaves, coarse levels agglomerated to {targets[:-1]}")
-                json.dump({"algo": "kmeans", "targets": targets, "k": args.k, "coarse": "agglomerate"},
+                print(f"{args.algo} inducer: K={targets[-1]} leaves, coarse levels agglomerated to {targets[:-1]}")
+                json.dump({"algo": args.algo, "targets": targets, "k": args.k, "coarse": "agglomerate"},
                           open(os.path.join(args.run, "resolutions.json"), "w"))
             # if this reference model already has stored partitions, reuse the resolutions recorded in them
             # rather than re-bisecting: bisection on a rebuilt graph can land a hair away from the stored
             # vector, and students must share the reference's stored resolutions exactly
             stored = None
             ref_npz = os.path.join(d, f"induced_seed{args.seeds[0]}.npz")
-            if (args.algo != "kmeans" and args.coarse == "leiden" and not args.match_each and m == args.models[0]
+            if (args.algo not in COUNT_ALGOS and args.coarse == "leiden" and not args.match_each and m == args.models[0]
                     and os.path.exists(ref_npz)):
                 sr = [float(r) for r in np.load(ref_npz)["resolutions"]]
                 if len(sr) == len(targets) and np.isfinite(sr[-1]):
                     stored = sr
-            g = None if (args.algo == "kmeans" or stored is not None) else hierarchy.knn_graph(E, k=args.k, seed=args.seeds[0])
-            if args.algo == "kmeans":
+            g = None if (args.algo in COUNT_ALGOS or stored is not None) else hierarchy.knn_graph(E, k=args.k, seed=args.seeds[0])
+            if args.algo in COUNT_ALGOS:
                 pass
             elif stored is not None:
                 leaf_res = stored[-1]
@@ -105,10 +108,10 @@ def main():
         # fingerprint of what the partitions depend on: embedding content/shape, subset, and the resolutions used
         fp_rows = E[:: max(1, E.shape[0] // 512)]
         emb_fp = f"{E.shape[0]}x{E.shape[1]}:{float(np.abs(fp_rows).sum()):.6e}:{float(fp_rows[:, 0].sum()):.6e}"
-        if args.match_gt and args.algo != "kmeans" and stored is not None:
+        if args.match_gt and args.algo not in COUNT_ALGOS and stored is not None:
             res_used = [float(r) for r in stored]
         else:
-            res_used = [float(r) for r in ((matched[2] or [matched[0]]) if args.match_gt and args.algo != "kmeans" else resolutions)]
+            res_used = [float(r) for r in ((matched[2] or [matched[0]]) if args.match_gt and args.algo not in COUNT_ALGOS else resolutions)]
         for s in args.seeds:
             out = os.path.join(d, f"induced_seed{s}.npz")
             mp = os.path.join(d, "meta.json"); meta = json.load(open(mp)) if os.path.exists(mp) else {}
@@ -152,6 +155,8 @@ def main():
             t0 = time.time()
             if args.match_gt and args.algo == "kmeans":
                 ind = hierarchy.induce_kmeans(E, matched[3], matched[1], seed=s)
+            elif args.match_gt and args.algo == "agglo":
+                ind = hierarchy.induce_agglo(E, matched[3], matched[1], k=args.k, seed=s)
             elif args.match_gt and matched[2] is not None:
                 ind = hierarchy.induce(E, resolutions=matched[2], k=args.k, seed=s)
             elif args.match_gt:
