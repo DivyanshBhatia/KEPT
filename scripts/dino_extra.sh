@@ -19,17 +19,16 @@ for spec in "stanford_cars 3" "fgvc_aircraft 3" "imagenetv2 4" "sop 2"; do
   python scripts/17_export.py --run runs_dino/$DS --students $ST $PCA --level $LVL --seeds 0 1 2 --out report/dino 2>&1 | tail -2
 done
 python - <<'EOF'
-# model-level mAP@R (mean over concepts, seed 0 rows) and ratio to the teacher, from the exports just written
+# model-level mAP@R (mean over concepts, seed-0 rows) and ratio to the teacher, from the exports just written
 import csv, glob, collections
 for f in sorted(glob.glob("report/dino/export_*.csv")):
-    rows = [r for r in csv.DictReader(open(f)) if r.get("seed", "0") in ("0", "")]
-    by = collections.defaultdict(list); ref = []
+    rows = [r for r in csv.DictReader(open(f)) if r["seed"] == "0"]
+    by = collections.defaultdict(list); ref = {}
     for r in rows:
-        try: by[r["student"]].append(float(r["student_map"])); ref.append(float(r["reference_map"]))
-        except ValueError: pass
-    if not ref: print(f, "no mAP columns"); continue
-    tm = sum(ref) / len(ref)
-    print(f, "teacher mAP@R %.3f" % tm, {s: "%.3f (%.3f)" % (sum(v)/len(v), sum(v)/len(v)/tm) for s, v in by.items()})
+        if r["student_map"] == "" or r["reference_map"] == "": continue
+        by[r["student_checkpoint"]].append(float(r["student_map"])); ref[r["concept_id"]] = float(r["reference_map"])
+    tm = sum(ref.values()) / len(ref)
+    print(f, "teacher mAP@R %.3f" % tm, {s: "%.3f (%.3f)" % (sum(v)/len(v), sum(v)/len(v)/tm) for s, v in sorted(by.items())})
 EOF
 rsync -ah report/dino/ $D/report/dino/ >/dev/null 2>&1 || true
 unset KEPT_TEACHER
