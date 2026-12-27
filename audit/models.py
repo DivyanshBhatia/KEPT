@@ -228,6 +228,35 @@ REGISTRY.update({
 
 
 # ---------------------------------------------------------------------------
+# DeiT (supervised ImageNet-1k distillation with a CONVOLUTIONAL teacher): the released DeiT-Ti/S/B "distilled"
+# checkpoints were trained with hard-label distillation from RegNetY-16GF (Touvron et al., ICML 2021); the
+# non-distilled DeiT-Ti/S/B are the same architectures trained without a teacher (scratch comparisons).
+# Features: teacher = global-pooled RegNet features (3024-d); students = (CLS + distillation token)/2 pre-logits,
+# which is what timm returns at inference with num_classes=0.  Image-only.  Verify names with
+# timm.list_models('regnety_160*') and timm.list_models('deit_*distilled*') before a full run.
+# ---------------------------------------------------------------------------
+REGISTRY.update({
+    "regnety160_deit": ModelSpec(
+        name="regnety160_deit", role="teacher", backend="timm",
+        model_name="regnety_160.deit_in1k",
+        notes="RegNetY-16GF, the DeiT distillation teacher (timm weights from the DeiT release).",
+    ),
+    "deit_tiny_dist": ModelSpec(name="deit_tiny_dist", role="student", backend="timm",
+        model_name="deit_tiny_distilled_patch16_224.fb_in1k", teacher="regnety160_deit", notes="DeiT-Ti distilled."),
+    "deit_small_dist": ModelSpec(name="deit_small_dist", role="student", backend="timm",
+        model_name="deit_small_distilled_patch16_224.fb_in1k", teacher="regnety160_deit", notes="DeiT-S distilled."),
+    "deit_base_dist": ModelSpec(name="deit_base_dist", role="student", backend="timm",
+        model_name="deit_base_distilled_patch16_224.fb_in1k", teacher="regnety160_deit", notes="DeiT-B distilled."),
+    "deit_tiny": ModelSpec(name="deit_tiny", role="student", backend="timm",
+        model_name="deit_tiny_patch16_224.fb_in1k", teacher="regnety160_deit", notes="DeiT-Ti, no distillation (scratch comparison)."),
+    "deit_small": ModelSpec(name="deit_small", role="student", backend="timm",
+        model_name="deit_small_patch16_224.fb_in1k", teacher="regnety160_deit", notes="DeiT-S, no distillation (scratch comparison)."),
+    "deit_base": ModelSpec(name="deit_base", role="student", backend="timm",
+        model_name="deit_base_patch16_224.fb_in1k", teacher="regnety160_deit", notes="DeiT-B, no distillation (scratch comparison)."),
+})
+
+
+# ---------------------------------------------------------------------------
 # Encoder wrapper
 # ---------------------------------------------------------------------------
 @dataclasses.dataclass
@@ -331,9 +360,12 @@ def load_encoder(spec: ModelSpec, device: Optional[str] = None, batch_size: int 
     elif spec.backend == "timm":
         import timm
         from PIL import Image
-        model = timm.create_model(spec.model_name, pretrained=True, num_classes=0, img_size=224).to(device).eval()
+        try:   # ViTs accept img_size (DINOv2 pos-embed resampled from 518); CNN teachers such as RegNetY do not
+            model = timm.create_model(spec.model_name, pretrained=True, num_classes=0, img_size=224).to(device).eval()
+        except TypeError:
+            model = timm.create_model(spec.model_name, pretrained=True, num_classes=0).to(device).eval()
         cfg = timm.data.resolve_data_config({}, model=model)
-        cfg["input_size"] = (3, 224, 224)              # pretrained cfg says 518; we run at 224 (pos-embed resampled)
+        cfg["input_size"] = (3, 224, 224)              # every timm model here is run at 224 px
         preprocess = timm.data.create_transform(**cfg, is_training=False)
 
         @torch.no_grad()
