@@ -6,7 +6,9 @@
 #       against this teacher).  Phase 1 needs the GPU (~5 min IN-V2, ~45 min SOP); phase 2 is CPU (~1 h, SOP survival).
 #   (B) paired concept-bootstrap intervals for NCR differences: distilled minus non-distilled twin (token mean), class-token
 #       distilled minus non-distilled twin, and token-mean minus class-token readout.  Seconds; needs only survival JSONs.
-# Usage:  bash scripts/deit_cls.sh [phase]    phase 1 = embed, 2 = audit + validator/export, 3 = paired bootstrap only
+# Usage:  bash scripts/deit_cls.sh [phase]    phase 1 = embed (GPU), 2 = audit + validator/export (CPU), 3 = paired bootstrap only
+# Phase 2 can be rerun on its own: it deletes the CLS students' partitions/survival files first and re-clusters them
+# against the teacher's stored resolutions.
 set -euo pipefail
 cd "${KEPT_ROOT:-/content/KEPT}"
 D="${KEPT_RUNS:-/content/drive/MyDrive/kept_runs}"
@@ -33,7 +35,10 @@ if [ "$START" -le 2 ]; then
   for spec in "imagenetv2 8 0.3 4" "sop 8 0.5 2"; do
     set -- $spec; DS=$1; K=$2; TAU=$3; LVL=$4; RUN=$OUT/$DS
     echo "--- $DS k=$K tau=$TAU $(stamp)"
-    python scripts/03_cluster.py --run $RUN --models $CLS --seeds 0 1 2 --match_gt --coarse leiden --k $K 2>&1 | tail -3   # reuses the stored teacher resolutions
+    # the teacher MUST be the first model so that its stored resolutions are reused (with students only, 03_cluster
+    # treats the first student as the reference and bisects its own resolutions -- the validator flags that run)
+    for M in $CLS; do rm -f $RUN/$M/induced_seed*.npz $RUN/survival_$M.json; done
+    python scripts/03_cluster.py --run $RUN --models $REF $CLS --seeds 0 1 2 --match_gt --coarse leiden --k $K 2>&1 | tail -4
     python scripts/04_survival.py --run $RUN --students $CLS --tau $TAU --seeds 0 1 2 2>&1 | tail -2
     python scripts/08_levels.py --run $RUN --students $CLS --bootstrap 1000 --min_nodes 10 2>&1 | tail -8 | tee report/deit/levels_${DS}_cls.txt
     mkdir -p report/deit_cls
