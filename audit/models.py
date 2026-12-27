@@ -247,6 +247,13 @@ REGISTRY.update({
         model_name="deit_small_distilled_patch16_224.fb_in1k", teacher="regnety160_deit", notes="DeiT-S distilled."),
     "deit_base_dist": ModelSpec(name="deit_base_dist", role="student", backend="timm",
         model_name="deit_base_distilled_patch16_224.fb_in1k", teacher="regnety160_deit", notes="DeiT-B distilled."),
+    # class-token-only readouts of the distilled checkpoints (sensitivity check for the token-mean readout above)
+    "deit_tiny_dist_cls": ModelSpec(name="deit_tiny_dist_cls", role="student", backend="timm",
+        model_name="deit_tiny_distilled_patch16_224.fb_in1k#cls", teacher="regnety160_deit", notes="DeiT-Ti distilled, class token only."),
+    "deit_small_dist_cls": ModelSpec(name="deit_small_dist_cls", role="student", backend="timm",
+        model_name="deit_small_distilled_patch16_224.fb_in1k#cls", teacher="regnety160_deit", notes="DeiT-S distilled, class token only."),
+    "deit_base_dist_cls": ModelSpec(name="deit_base_dist_cls", role="student", backend="timm",
+        model_name="deit_base_distilled_patch16_224.fb_in1k#cls", teacher="regnety160_deit", notes="DeiT-B distilled, class token only."),
     "deit_tiny": ModelSpec(name="deit_tiny", role="student", backend="timm",
         model_name="deit_tiny_patch16_224.fb_in1k", teacher="regnety160_deit", notes="DeiT-Ti, no distillation (scratch comparison)."),
     "deit_small": ModelSpec(name="deit_small", role="student", backend="timm",
@@ -360,10 +367,11 @@ def load_encoder(spec: ModelSpec, device: Optional[str] = None, batch_size: int 
     elif spec.backend == "timm":
         import timm
         from PIL import Image
+        tname, _, readout = spec.model_name.partition("#")   # "<timm name>#cls" = class token only (DeiT sensitivity check)
         try:   # ViTs accept img_size (DINOv2 pos-embed resampled from 518); CNN teachers such as RegNetY do not
-            model = timm.create_model(spec.model_name, pretrained=True, num_classes=0, img_size=224).to(device).eval()
+            model = timm.create_model(tname, pretrained=True, num_classes=0, img_size=224).to(device).eval()
         except TypeError:
-            model = timm.create_model(spec.model_name, pretrained=True, num_classes=0).to(device).eval()
+            model = timm.create_model(tname, pretrained=True, num_classes=0).to(device).eval()
         cfg = timm.data.resolve_data_config({}, model=model)
         cfg["input_size"] = (3, 224, 224)              # every timm model here is run at 224 px
         preprocess = timm.data.create_transform(**cfg, is_training=False)
@@ -371,6 +379,8 @@ def load_encoder(spec: ModelSpec, device: Optional[str] = None, batch_size: int 
         @torch.no_grad()
         def _img(paths):
             ims = torch.stack([preprocess(Image.open(p).convert("RGB")) for p in paths]).to(device)
+            if readout == "cls":                            # final class token alone, bypassing timm's (cls+dist)/2 pre-logits
+                return model.forward_features(ims)[:, 0].float().cpu().numpy()
             return model(ims).float().cpu().numpy()        # pooled (CLS) features, pre-normalisation
 
         _txt = None
